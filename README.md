@@ -4,21 +4,25 @@
 
 > Explore. Analyze. Optimize. Validate.
 
-OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF binaries, analyzing declared RISC-V architecture attributes separately from static disassembly observations, and validating artifacts against explicit target profiles.
+OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF binaries, analyzing declared RISC-V architecture attributes separately from static disassembly observations, benchmarking workloads with honest environment metadata, and validating artifacts against explicit target profiles.
+
+---
 
 ## Features (v0.3.0)
 
-- **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, and backend tool/version metadata.
+- **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, `.comment` producer metadata, and backend tool/version metadata.
 - **`rvkit isa <file.elf> [--format text|json]`** — Strictly separates:
-  - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser.
-  - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, decoding anomalies, and conservative extension hints).
+  - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser, including RVV 1.0 (`v`, `zve*`, `zvl*`).
+  - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, RVV instruction classes, decoding anomalies, and conservative extension hints).
 - **`rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`orange-pi-rv2`, `qemu-riscv64-virt`, `rv64gc`, `rv64gcv`, `rv64gc_zba_zbb`, `rv32imac`) or custom JSON profiles. List them with `rvkit validate --list-profiles`. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence.
-- **`rvkit compare <baseline.json> <candidate.json> [--format text|json]`** — Deterministically diffs two saved `rvkit inspect` or `rvkit isa` JSON reports (header/size/section/producer deltas or declared/observed ISA deltas). Static comparisons do not imply runtime performance changes.
+- **`rvkit compare <baseline.json> <candidate.json> [--format text|json]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings). Static comparisons do not imply runtime performance changes.
 - **`rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]`** — Runs repeatable timing benchmarks using argument arrays (`shell=False`), computing `min`/`median`/`mean`/`max`/`stdev` with explicit `native` vs `emulated` metadata and caveats.
 - **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
 - **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
 
 > **Deferred:** Any LLVM/MLIR/JIT compiler or runtime code remains intentionally deferred so the core toolkit stays small, focused, and reliable.
+
+---
 
 ## Quick start
 
@@ -66,6 +70,24 @@ To capture a full reproducible environment snapshot (`validation-report.md` + `i
 ```
 
 Unit tests use captured GNU and LLVM tool outputs so they run even without a RISC-V cross-toolchain. Integration tests exercise the CLI against controlled fixtures and mocked tool environments.
+
+---
+
+## We'd love your help!
+
+OpenRV Lab is actively growing, and you don't need to be a compiler or kernel expert to contribute. Whether you have a RISC-V board sitting on your desk, found a quirky ELF file, or just have an idea to make `rvkit` easier to use, contributions and feedback are very welcome.
+
+Here is where we could use the most help right now:
+
+- **Hardware validation & board reports** — If you have access to a physical RISC-V board (especially an Orange Pi RV2, VisionFive 2, Milk-V, or SiFive board), running `./scripts/validate_env.sh --output-dir ./validation-output` and sharing the generated report in an issue helps verify real-world compatibility.
+- **More hardware & ISA profiles** — Add documented JSON profiles for boards, SoCs, or extension combos you care about (e.g., `rv64gc_zbc_zbs`, StarFive JH7110, Tenstorrent/SpacemiT targets, or custom MCU profiles).
+- **Tests & real-world ELF fixtures** — More edge-case fixtures (stripped binaries, Clang vs GCC outputs, unusual `.riscv.attributes`, multi-extension strings, malformed ELFs) help catch parser bugs early.
+- **Feature requests & ideas** — Wish `rvkit` checked a specific extension, printed a different summary, or supported a workflow you use daily? Open a feature request issue—even rough ideas are great starting points for discussion.
+- **Docs & polish** — Fixing typos, clarifying error messages, or adding usage examples is always appreciated.
+
+Check out [CONTRIBUTING.md](CONTRIBUTING.md) for our branch/PR workflow and test commands, or browse open issues tagged [`good first issue`](https://github.com/openrvlab/openrvlab/labels/good%20first%20issue) and [`help wanted`](https://github.com/openrvlab/openrvlab/labels/help%20wanted). For security reports, please follow [SECURITY.md](SECURITY.md).
+
+---
 
 ## Limitations
 
