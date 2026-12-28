@@ -111,6 +111,14 @@ def format_inspect_text(envelope: dict[str, Any]) -> str:
         ]
     )
 
+    producer = data.get("producer") or {}
+    if producer.get("present"):
+        raw_list = producer.get("raw_strings") or []
+        if raw_list:
+            lines.extend(["", "Producer (.comment):"])
+            for entry in raw_list:
+                lines.append(f"  {entry}")
+
     lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
     return "\n".join(lines)
 

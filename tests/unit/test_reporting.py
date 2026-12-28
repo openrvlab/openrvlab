@@ -32,6 +32,20 @@ def test_format_text_inspect_contains_key_sections() -> None:
     assert "lp64d" in out
     assert "Sections:" in out
     assert "Backend:" in out
+    assert "Producer (.comment):" in out
+    assert "GCC:" in out
+
+
+def test_format_text_inspect_omits_producer_when_absent() -> None:
+    env = inspect_elf(FIXTURES / "rv64gc.elf")
+    env["data"]["producer"] = {
+        "source": "elf_comment_section",
+        "present": False,
+        "raw_strings": [],
+        "compilers": [],
+    }
+    out = format_text(env)
+    assert "Producer (.comment):" not in out
 
 
 def test_format_text_isa_separates_declared_and_observed() -> None:
