@@ -45,9 +45,11 @@ rvkit isa <file.elf> [--format text|json]
 ```
 
 **Sections reported:**
-- **`declared_attributes`**: parsed from `.riscv.attributes` (`Tag_RISCV_arch`, `Tag_RISCV_stack_align`, `Tag_RISCV_unaligned_access`) via `readelf -A`.
-- **`observed_disassembly`**: parsed from `objdump -d`, including decoded instruction count, unique mnemonics, 16-bit compressed vs 32-bit standard instruction counts, decoding anomalies, mnemonic frequency table, and conservative extension hints.
+- **`declared_attributes`**: parsed from `.riscv.attributes` (`Tag_RISCV_arch`, `Tag_RISCV_stack_align`, `Tag_RISCV_unaligned_access`) via `readelf -A`, including structured RVV 1.0 metadata (`vector_attributes`: `v`, `zve*`, `zvl*`, `min_vlen_bits`).
+- **`observed_disassembly`**: parsed from `objdump -d`, including decoded instruction count, unique mnemonics, 16-bit compressed vs 32-bit standard instruction counts, decoding anomalies, mnemonic frequency table, conservative extension hints, and RVV 1.0 instruction-class breakdown (`vector_summary`: `config`, `load_store`, `integer_arith`, `fp_arith`, `mask_perm_move`, `other_vector`).
 - **`limitations`**: explicit reminders that declared attributes do not prove physical CPU support and disassembly observations are static evidence only.
+
+When RVV metadata is declared in the ELF and disassembly contains undecoded entries, `rvkit isa` emits an explicit `rvv_disassembly_decode_anomalies` warning noting that older GNU binutils may require `-M max` or an RVV-capable LLVM/binutils build. When RVV metadata is declared with zero observed vector instructions (and zero decode anomalies), an informational `rvv_declared_not_observed` diagnostic is emitted.
 
 OpenRV Lab never merges these two sections into a single unqualified "supported ISA" claim.
 

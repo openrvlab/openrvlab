@@ -76,6 +76,7 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
   - `unaligned_access`: string | null
   - `arch_raw`: string | null
   - `parsed_arch`: object | null (`raw`, `valid`, `xlen`, `base_isa`, `base_version`, `g_shorthand`, `extensions`, `extension_names`, `warnings`, `errors`)
+  - `vector_attributes` *(additive)*: object | null (`has_v_extension`, `v_version`, `zve_extensions`, `zvl_extensions`, `min_vlen_bits`, `other_vector_extensions`, `declared_vector_present`)
 - `observed_disassembly`:
   - `source`: `"static_disassembly"`
   - `available`: boolean
@@ -88,6 +89,7 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
   - `inferred_extension_hints`: list of `{ "extension": str, "observed_instruction_count": int }` | null
   - `inferred_extension_names`: list of strings | null
   - `unclassified_mnemonics`: list of strings | null
+  - `vector_summary` *(additive)*: object | null (`total_vector_instructions`, `by_class`, `mnemonics` where each entry has `{ "mnemonic": str, "class": str, "count": int }`; classes include `config`, `load_store`, `integer_arith`, `fp_arith`, `mask_perm_move`, `other_vector`)
 - `limitations`: list of explicit scope/interpretation strings
 
 ## `validate` payload (`data`)
