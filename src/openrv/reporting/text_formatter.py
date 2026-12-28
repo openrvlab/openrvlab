@@ -263,6 +263,112 @@ def format_validate_text(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _fmt_delta(entry: dict[str, Any]) -> str:
+    b = entry.get("baseline")
+    c = entry.get("candidate")
+    d = entry.get("delta")
+    if d is None:
+        return f"{_fmt(b)} -> {_fmt(c)}"
+    sign = "+" if d > 0 else ""
+    return f"{b} -> {c} ({sign}{d})"
+
+
+def format_compare_text(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data", {})
+    lines = [
+        f"OpenRV Lab {envelope.get('openrv_version')} — compare",
+        f"Baseline:  {(data.get('baseline') or {}).get('path')}",
+        f"Candidate: {(data.get('candidate') or {}).get('path')}",
+        f"Status:    {envelope.get('status')}",
+    ]
+
+    if envelope.get("status") == "error" and "diff" not in data:
+        lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+        return "\n".join(lines)
+
+    report_cmd = data.get("report_command")
+    has_diff = data.get("has_differences")
+    lines.append(f"Report:    {report_cmd} ({'differences found' if has_diff else 'no differences'})")
+    diff = data.get("diff") or {}
+
+    if report_cmd == "inspect":
+        hdr_changes = diff.get("header_changes") or []
+        lines.extend(["", "Header Changes:"])
+        if hdr_changes:
+            for item in hdr_changes:
+                lines.append(f"  {item['field']}: {_fmt(item['baseline'])} -> {_fmt(item['candidate'])}")
+        else:
+            lines.append("  (none)")
+
+        lines.extend(["", "Size Deltas (bytes / counts):"])
+        for key, entry in (diff.get("size_deltas") or {}).items():
+            lines.append(f"  {key:<18} {_fmt_delta(entry)}")
+
+        sec = diff.get("section_diff") or {}
+        if sec.get("added") or sec.get("removed") or sec.get("resized"):
+            lines.extend(["", "Section Changes:"])
+            if sec.get("added"):
+                lines.append(f"  Added:   {', '.join(sec['added'])}")
+            if sec.get("removed"):
+                lines.append(f"  Removed: {', '.join(sec['removed'])}")
+            for r in sec.get("resized") or []:
+                sign = "+" if r["delta"] > 0 else ""
+                lines.append(
+                    f"  Resized: {r['name']} {r['baseline_size']} -> {r['candidate_size']} ({sign}{r['delta']})"
+                )
+
+        lines.extend(["", "Counts:"])
+        for key, entry in (diff.get("counts_deltas") or {}).items():
+            lines.append(f"  {key:<18} {_fmt_delta(entry)}")
+
+        prod = diff.get("producer_diff") or {}
+        if prod.get("changed"):
+            lines.extend(["", "Producer (.comment) Changes:"])
+            if prod.get("removed_raw"):
+                lines.append(f"  Removed: {'; '.join(prod['removed_raw'])}")
+            if prod.get("added_raw"):
+                lines.append(f"  Added:   {'; '.join(prod['added_raw'])}")
+    elif report_cmd == "isa":
+        decl = diff.get("declared_diff") or {}
+        lines.extend(["", "A. Declared Attributes Diff (metadata only):"])
+        base_isa = decl.get("base_isa") or {}
+        if base_isa.get("changed"):
+            lines.append(f"  Base ISA:    {_fmt(base_isa.get('baseline'))} -> {_fmt(base_isa.get('candidate'))}")
+        ext_d = decl.get("extensions") or {}
+        lines.append(f"  Added exts:  {', '.join(ext_d.get('added') or []) or '(none)'}")
+        lines.append(f"  Removed:     {', '.join(ext_d.get('removed') or []) or '(none)'}")
+        vec_a = decl.get("vector_attributes") or {}
+        if vec_a.get("changed"):
+            lines.append(
+                f"  RVV attr:    present {vec_a.get('baseline_present')} -> {vec_a.get('candidate_present')}; "
+                f"min_vlen {_fmt(vec_a.get('baseline_min_vlen_bits'))} -> {_fmt(vec_a.get('candidate_min_vlen_bits'))}"
+            )
+
+        obs = diff.get("observed_diff") or {}
+        lines.extend(["", "B. Observed Disassembly Diff (static evidence only):"])
+        for key, entry in (obs.get("instruction_deltas") or {}).items():
+            lines.append(f"  {key:<28} {_fmt_delta(entry)}")
+        h_d = obs.get("extension_hints") or {}
+        if h_d.get("added"):
+            lines.append(f"  Added hints:   {', '.join(h_d['added'])}")
+        if h_d.get("removed"):
+            lines.append(f"  Removed hints: {', '.join(h_d['removed'])}")
+        vec_o = obs.get("vector_summary_diff") or {}
+        if vec_o.get("delta") not in (0, None) or vec_o.get("added_mnemonics") or vec_o.get("removed_mnemonics"):
+            lines.append(f"  RVV insns:     {_fmt_delta(vec_o)}")
+            if vec_o.get("added_mnemonics"):
+                lines.append(f"  Added RVV:     {', '.join(vec_o['added_mnemonics'])}")
+            if vec_o.get("removed_mnemonics"):
+                lines.append(f"  Removed RVV:   {', '.join(vec_o['removed_mnemonics'])}")
+
+    disclaimer = data.get("disclaimer")
+    if disclaimer:
+        lines.extend(["", f"Note: {disclaimer}"])
+
+    lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+    return "\n".join(lines)
+
+
 def format_text(envelope: dict[str, Any]) -> str:
     """Dispatch terminal formatting based on envelope command name."""
     command = envelope.get("command")
@@ -272,6 +378,8 @@ def format_text(envelope: dict[str, Any]) -> str:
         return format_isa_text(envelope)
     if command == "validate":
         return format_validate_text(envelope)
+    if command == "compare":
+        return format_compare_text(envelope)
     lines = [
         f"OpenRV Lab {envelope.get('openrv_version')} — {command}",
         f"File: {envelope.get('input', {}).get('path')}",

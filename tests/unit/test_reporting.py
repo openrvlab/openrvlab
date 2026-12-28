@@ -82,3 +82,24 @@ def test_format_text_isa_non_vector_omits_rvv_lines() -> None:
         out = format_text(env)
         assert "RVV declared:" not in out
         assert "RVV observed:" not in out
+
+
+def test_format_text_compare_isa_and_inspect(tmp_path: Path) -> None:
+    from openrv.compare.engine import compare_reports
+
+    p_gc = tmp_path / "gc.json"
+    p_gcv = tmp_path / "gcv.json"
+    p_gc.write_text(format_json(inspect_elf(FIXTURES / "rv64gc.elf")), encoding="utf-8")
+    p_gcv.write_text(format_json(inspect_elf(FIXTURES / "rv64gcv.elf")), encoding="utf-8")
+    out_ins = format_text(compare_reports(p_gc, p_gcv))
+    assert "Size Deltas" in out_ins
+    assert "do not imply" in out_ins
+
+    p_isa_gc = tmp_path / "isa_gc.json"
+    p_isa_gcv = tmp_path / "isa_gcv.json"
+    p_isa_gc.write_text(format_json(analyze_isa(FIXTURES / "rv64gc.elf")), encoding="utf-8")
+    p_isa_gcv.write_text(format_json(analyze_isa(FIXTURES / "rv64gcv.elf")), encoding="utf-8")
+    out_isa = format_text(compare_reports(p_isa_gc, p_isa_gcv))
+    assert "A. Declared Attributes Diff" in out_isa
+    assert "B. Observed Disassembly Diff" in out_isa
+    assert "vsetvli" in out_isa
