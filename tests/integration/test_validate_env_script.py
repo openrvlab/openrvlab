@@ -61,3 +61,86 @@ def test_validate_env_script_propagates_failure_exit_code(tmp_path: Path) -> Non
     assert res.returncode != 0
     report_text = (out_dir / "validation-report.md").read_text(encoding="utf-8")
     assert "Overall result:** `fail`" in report_text
+
+
+def test_validate_env_script_reports_dir_index_and_list(tmp_path: Path) -> None:
+    reports_dir = tmp_path / "validation-reports"
+    res = subprocess.run(
+        [
+            str(SCRIPT),
+            "--skip-pytest",
+            "--reports-dir",
+            str(reports_dir),
+            "--label",
+            "my-board",
+            "--mode",
+            "emulated",
+        ],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert res.returncode == 0, f"stderr={res.stderr}\nstdout={res.stdout}"
+    index_path = reports_dir / "INDEX.md"
+    assert index_path.is_file()
+    index_text = index_path.read_text(encoding="utf-8")
+    assert "my-board" in index_text
+    assert "emulated" in index_text
+    assert "pass" in index_text
+
+    res_list = subprocess.run(
+        [str(SCRIPT), "--reports-dir", str(reports_dir), "--list-reports"],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res_list.returncode == 0
+    assert "my-board" in res_list.stdout
+    assert "mode=emulated" in res_list.stdout
+
+
+def test_validate_env_script_handles_existing_output_dir(tmp_path: Path) -> None:
+    out_dir = tmp_path / "existing-run"
+    first = subprocess.run(
+        [str(SCRIPT), "--skip-pytest", "--output-dir", str(out_dir)],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert first.returncode == 0
+
+    # Default policy for explicit --output-dir refuses to overwrite (exit 2).
+    dup_err = subprocess.run(
+        [str(SCRIPT), "--skip-pytest", "--output-dir", str(out_dir)],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert dup_err.returncode == 2
+    assert "already exists" in dup_err.stderr
+
+    # --if-exists suffix preserves both runs.
+    dup_suffix = subprocess.run(
+        [str(SCRIPT), "--skip-pytest", "--output-dir", str(out_dir), "--if-exists", "suffix"],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert dup_suffix.returncode == 0
+    assert (tmp_path / "existing-run-2" / "validation-report.md").is_file()
+
+    # --if-exists overwrite cleanly replaces the run.
+    dup_overwrite = subprocess.run(
+        [str(SCRIPT), "--skip-pytest", "--output-dir", str(out_dir), "--if-exists", "overwrite"],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert dup_overwrite.returncode == 0
+    assert (out_dir / "validation-report.md").is_file()
