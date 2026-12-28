@@ -106,3 +106,56 @@ def test_summarize_sections() -> None:
     assert summary["bss_bytes"] == 64
     assert summary["alloc_bytes"] == 120
     assert summary["total_non_nobits_section_bytes"] == 56
+
+
+def test_parse_readelf_comment_gnu_and_llvm_gcc() -> None:
+    from openrv.binary.parser import parse_readelf_comment
+
+    gnu = parse_readelf_comment((OUTPUTS_DIR / "gnu_readelf_p_comment_rv64.txt").read_text(encoding="utf-8"))
+    llvm = parse_readelf_comment((OUTPUTS_DIR / "llvm_readelf_p_comment_rv64.txt").read_text(encoding="utf-8"))
+    assert gnu == llvm
+    assert gnu["source"] == "elf_comment_section"
+    assert gnu["present"] is True
+    assert gnu["raw_strings"] == ["GCC: (Ubuntu 15.2.0-16ubuntu1) 15.2.0"]
+    assert gnu["compilers"] == [
+        {
+            "name": "gcc",
+            "version": "15.2.0",
+            "raw": "GCC: (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+        }
+    ]
+
+
+def test_parse_readelf_comment_clang_and_mixed_dedup() -> None:
+    from openrv.binary.parser import parse_readelf_comment
+
+    sample = (
+        "\nString dump of section '.comment':\n"
+        "  [     0]  Ubuntu clang version 18.1.3 (1ubuntu1)\n"
+        "  [    28]  GCC: (14.2.0+19) 14.2.0\n"
+        "  [    42]  Ubuntu clang version 18.1.3 (1ubuntu1)\n"
+        "  [    6a]  Linker: LLD 18.1.3\n"
+    )
+    parsed = parse_readelf_comment(sample)
+    assert parsed["present"] is True
+    assert parsed["raw_strings"] == [
+        "Ubuntu clang version 18.1.3 (1ubuntu1)",
+        "GCC: (14.2.0+19) 14.2.0",
+        "Linker: LLD 18.1.3",
+    ]
+    assert parsed["compilers"] == [
+        {"name": "clang", "version": "18.1.3", "raw": "Ubuntu clang version 18.1.3 (1ubuntu1)"},
+        {"name": "gcc", "version": "14.2.0", "raw": "GCC: (14.2.0+19) 14.2.0"},
+    ]
+
+
+def test_parse_readelf_comment_missing_or_empty() -> None:
+    from openrv.binary.parser import parse_readelf_comment
+
+    parsed = parse_readelf_comment("")
+    assert parsed == {
+        "source": "elf_comment_section",
+        "present": False,
+        "raw_strings": [],
+        "compilers": [],
+    }

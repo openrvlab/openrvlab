@@ -75,6 +75,13 @@ _RELOC_ROW_RE = re.compile(
     r"(?:\s+(.*))?$"
 )
 
+# Section string dump row (`readelf -p .comment` / `llvm-readelf -p .comment`)
+# GNU:  "  [     0]  GCC: (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+# LLVM: "[     0] GCC: (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+_COMMENT_ROW_RE = re.compile(r"^\s*\[\s*[0-9a-fA-F]+\]\s+(.*?)\s*$")
+_GCC_VERSION_RE = re.compile(r"\bgcc\b:?(?:\s*\([^)]*\))?\s*(\d+(?:\.\d+)+)?", re.IGNORECASE)
+_CLANG_VERSION_RE = re.compile(r"\bclang\b\s+version\s+(\d+(?:\.\d+)+)?", re.IGNORECASE)
+
 
 def _parse_int_auto(value: str) -> int:
     return int(value, 16) if value.lower().startswith("0x") else int(value, 10)
@@ -379,4 +386,65 @@ def summarize_sections(sections: list[dict[str, Any]], file_size: int) -> dict[s
         "rodata_bytes": rodata_bytes,
         "data_bytes": data_bytes,
         "bss_bytes": bss_bytes,
+    }
+
+
+def parse_compiler_entry(raw: str) -> dict[str, Any] | None:
+    """Parse a normalized GCC or Clang compiler entry from a ``.comment`` string.
+
+    Returns ``None`` if the string does not match GCC or Clang (caller keeps the
+    original text in ``raw_strings`` without inventing a compiler identity).
+    """
+    text = raw.strip()
+    if not text:
+        return None
+
+    gcc_match = _GCC_VERSION_RE.search(text)
+    if gcc_match:
+        return {
+            "name": "gcc",
+            "version": gcc_match.group(1) or None,
+            "raw": text,
+        }
+
+    clang_match = _CLANG_VERSION_RE.search(text)
+    if clang_match:
+        return {
+            "name": "clang",
+            "version": clang_match.group(1) or None,
+            "raw": text,
+        }
+
+    return None
+
+
+def parse_readelf_comment(text: str) -> dict[str, Any]:
+    """Parse GNU ``readelf -p .comment`` or LLVM ``llvm-readelf -p .comment`` output."""
+    raw_strings: list[str] = []
+    seen_raw: set[str] = set()
+    compilers: list[dict[str, Any]] = []
+    seen_compilers: set[tuple[str, str | None, str]] = set()
+
+    for line in text.splitlines():
+        match = _COMMENT_ROW_RE.match(line)
+        if not match:
+            continue
+        entry = match.group(1).strip()
+        if not entry or entry in seen_raw:
+            continue
+        seen_raw.add(entry)
+        raw_strings.append(entry)
+
+        parsed = parse_compiler_entry(entry)
+        if parsed is not None:
+            key = (parsed["name"], parsed["version"], parsed["raw"])
+            if key not in seen_compilers:
+                seen_compilers.add(key)
+                compilers.append(parsed)
+
+    return {
+        "source": "elf_comment_section",
+        "present": len(raw_strings) > 0,
+        "raw_strings": raw_strings,
+        "compilers": compilers,
     }
