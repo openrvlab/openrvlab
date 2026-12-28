@@ -119,13 +119,14 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
 
 ## `compare` payload (`data`)
 
-- `report_command`: `"inspect"` | `"isa"`
+- `report_command`: `"inspect"` | `"isa"` | `"bench"`
 - `baseline` / `candidate`: `{ "path": str, "input_path": str | null, "openrv_version": str | null }`
 - `has_differences`: boolean
 - `diff`:
   - For `inspect`: `header_changes`, `size_deltas`, `section_diff` (`added`, `removed`, `resized`), `counts_deltas` (`symbols`, `relocations`), `producer_diff`
   - For `isa`: `declared_diff` (`base_isa`, `arch_raw`, `extensions`, `vector_attributes`) and `observed_diff` (`instruction_deltas`, `extension_hints`, `vector_summary_diff`) — strictly separated
-- `disclaimer`: explicit statement that static metadata/instruction-count differences do not imply runtime performance changes.
+  - For `bench`: `timing_deltas` (`min_ms`, `median_ms`, `mean_ms`, `max_ms`, `stdev_ms` each with `baseline`, `candidate`, `delta`, `percent_change`), `environment_changes`, `run_metadata` (`warmup`, `runs`, `all_succeeded`) — accompanied by `execution_mode_mismatch`, `environment_mismatch`, `run_config_mismatch`, and `bench_incomplete_runs` warnings in `diagnostics` when applicable
+- `disclaimer`: explicit statement that static metadata/instruction-count differences do not imply runtime performance changes (or, for `bench`, that cross-environment/noisy timing deltas are not conclusive speedup claims).
 
 ## `bench` payload (`data`)
 

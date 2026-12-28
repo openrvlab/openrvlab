@@ -106,7 +106,7 @@ See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complet
 
 ## `rvkit compare`
 
-Deterministically diff two saved `rvkit inspect` or `rvkit isa` JSON reports (for example, `-O2` vs `-O3`, GCC vs Clang, or `rv64gc` vs `rv64gcv`).
+Deterministically diff two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (for example, `-O2` vs `-O3`, GCC vs Clang, `rv64gc` vs `rv64gcv`, or two benchmark runs).
 
 ```bash
 rvkit compare <baseline.json> <candidate.json> [--format text|json]
@@ -115,6 +115,7 @@ rvkit compare <baseline.json> <candidate.json> [--format text|json]
 **Reported diffs:**
 - **`inspect` reports:** ELF header/ABI/flags changes, file and section size deltas, added/removed/resized sections, symbol and relocation count deltas, and `.comment` producer changes.
 - **`isa` reports:** Added/removed declared extensions and vector metadata (`declared_diff`), strictly separated from static disassembly instruction deltas, extension hints, and vector summary deltas (`observed_diff`).
+- **`bench` reports:** Timing deltas (`min_ms`, `median_ms`, `mean_ms`, `max_ms`, `stdev_ms` with absolute delta and percent change when baseline > 0), run metadata differences, and explicit warnings when environment metadata or `execution_mode` (`native` vs `emulated`) differ.
 
 **Exit codes:**
 - `0` — Comparison succeeded (whether or not differences were found).
