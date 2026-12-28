@@ -105,6 +105,7 @@ Check out [CONTRIBUTING.md](CONTRIBUTING.md) for our branch/PR workflow and test
 - [Validation testing guide](docs/guides/validation-testing.md)
 - [JSON output schema (`1.0`)](docs/architecture/json-schema.md)
 - [Orange Pi RV2 hardware notes](docs/hardware/orange-pi-rv2.md)
+- [Cloud-V physical RISC-V validation](docs/hardware/cloud-v-validation.md)
 - [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
 - [Changelog](CHANGELOG.md)
 - [Release notes (0.3.1)](docs/releases/0.3.1/0.3.1.md)

@@ -11,7 +11,7 @@ The repository includes a least-privilege GitHub Actions workflow (`.github/work
 - `banana-pi-f3` — Banana Pi BPI-F3 (SpacemiT K1, RVA22, RVV 1.0)
 - `visionfive2` — StarFive VisionFive 2 (JH7110, RV64GC, Zba, Zbb)
 
-`banana-pi-f3` exercises the same SpacemiT K1 / RVV 1.0 SoC class, while **physical Orange Pi RV2 board validation remains pending**.
+`banana-pi-f3` exercises the same SpacemiT K1 / RVV 1.0 SoC class, while **physical Orange Pi RV2 board validation remains pending**. See [cloud-v-validation.md](cloud-v-validation.md) for verified native results from both Cloud-V boards.
 
 ## Reproducible validation command
 
