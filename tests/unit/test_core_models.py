@@ -17,7 +17,7 @@ from openrv.core.models import (
 
 def test_version_and_exit_code_constants() -> None:
     assert SCHEMA_VERSION == "1.0"
-    assert OPENRV_VERSION == "0.3.0"
+    assert OPENRV_VERSION == "0.3.1"
     assert (EXIT_SUCCESS, EXIT_VALIDATION_FAILED, EXIT_ERROR) == (0, 1, 2)
 
 
@@ -68,7 +68,7 @@ def test_build_envelope_structure() -> None:
     )
     assert env == {
         "schema_version": "1.0",
-        "openrv_version": "0.3.0",
+        "openrv_version": "0.3.1",
         "command": "inspect",
         "input": {"path": "prog.elf"},
         "status": STATUS_SUCCESS,

@@ -40,7 +40,7 @@ def _run_rvkit(args: list[str], *, env_override: dict[str, str] | None = None) -
 def _assert_envelope(payload: dict, expected_command: str, expected_status: str) -> None:
     assert OPENRV_REQUIRED_ENVELOPE_KEYS.issubset(payload.keys())
     assert payload["schema_version"] == "1.0"
-    assert payload["openrv_version"] == "0.3.0"
+    assert payload["openrv_version"] == "0.3.1"
     assert payload["command"] == expected_command
     assert payload["status"] == expected_status
     assert isinstance(payload["input"], dict) and "path" in payload["input"]
