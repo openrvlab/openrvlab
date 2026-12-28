@@ -4,6 +4,18 @@ All notable changes to OpenRV Lab are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+- Built-in `orange-pi-rv2` (provisional, physical validation pending #6) and `qemu-riscv64-virt` target profiles, plus `rvkit validate --list-profiles [--format text|json]` (#16 / Closes #12).
+- `rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]` (#17 / Closes #13) with `subprocess.run(..., shell=False)`, `time.perf_counter_ns()`, `min`/`median`/`mean`/`max`/`stdev` summary stats, explicit `native` vs `emulated` metadata, and noise/emulation caveats.
+- Benchmark report comparison support in `rvkit compare` (#18 / Closes #14): timing deltas with zero-baseline-safe percent change, run metadata diffs, and explicit `execution_mode_mismatch` / `environment_mismatch` warnings.
+- Reproducible host/hardware validation script `scripts/validate_env.sh` (#19 / Closes #15) capturing system/toolchain metadata, running `pytest`, and executing the `inspect -> isa -> validate -> bench` smoke workflow.
+
+### Deferred
+- Physical Orange Pi RV2 hardware validation (#6, marked `blocked` pending board access).
+- LLVM/MLIR/JIT compiler or runtime code.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

@@ -7,7 +7,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 ```json
 {
   "schema_version": "1.0",
-  "openrv_version": "0.2.0",
+  "openrv_version": "0.3.0",
   "command": "inspect | isa | validate | compare | bench",
   "input": {
     "path": "<input-path>"
@@ -28,7 +28,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 ### Field rules
 
 - `schema_version` (`string`): Public JSON schema version (`"1.0"`).
-- `openrv_version` (`string`): OpenRV Lab release version (`"0.2.0"`).
+- `openrv_version` (`string`): OpenRV Lab release version (`"0.3.0"`).
 - `command` (`string`): One of `"inspect"`, `"isa"`, `"validate"`, `"compare"`, or `"bench"`.
 - `input.path` (`string`): Exact input file path passed by the caller.
 - `status` (`string`):
