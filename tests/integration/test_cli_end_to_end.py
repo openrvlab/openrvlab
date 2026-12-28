@@ -280,3 +280,44 @@ def test_integration_validate_list_profiles_and_error() -> None:
 
     res_missing = _run_rvkit(["validate"])
     assert res_missing.returncode == 2
+
+
+def test_integration_bench_text_json_and_passthrough(tmp_path: Path) -> None:
+    import stat
+
+    script = tmp_path / "workload.py"
+    script.write_text(
+        f"#!{sys.executable}\nimport sys\nsys.stdout.write(' '.join(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+
+    res_json = _run_rvkit(
+        ["bench", str(script), "--warmup", "1", "--runs", "3", "--format", "json", "--", "hello", "rv"]
+    )
+    assert res_json.returncode == 0
+    payload = json.loads(res_json.stdout)
+    _assert_envelope(payload, "bench", "success")
+    assert payload["data"]["environment"]["execution_mode"] == "native"
+    assert payload["data"]["all_runs_succeeded"] is True
+    assert len(payload["data"]["samples"]) == 3
+    assert payload["data"]["samples"][0]["stdout_bytes"] == len(b"hello rv")
+    assert payload["data"]["stats"]["median_ms"] is not None
+
+    res_text = _run_rvkit(["bench", str(script), "--warmup", "0", "--runs", "2"])
+    assert res_text.returncode == 0
+    assert "Execution mode: native" in res_text.stdout
+    assert "Timing Summary (ms):" in res_text.stdout
+
+    # Non-zero exit returns 1
+    fail_script = tmp_path / "fail.py"
+    fail_script.write_text(f"#!{sys.executable}\nimport sys; sys.exit(2)\n", encoding="utf-8")
+    fail_script.chmod(fail_script.stat().st_mode | stat.S_IXUSR)
+    res_fail = _run_rvkit(["bench", str(fail_script), "--warmup", "0", "--runs", "1", "--format", "json"])
+    assert res_fail.returncode == 1
+    payload_fail = json.loads(res_fail.stdout)
+    _assert_envelope(payload_fail, "bench", "validation_failed")
+
+    # Missing target returns 2
+    res_err = _run_rvkit(["bench", str(tmp_path / "missing.bin"), "--format", "json"])
+    assert res_err.returncode == 2
