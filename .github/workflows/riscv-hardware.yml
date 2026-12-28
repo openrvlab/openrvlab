@@ -45,7 +45,7 @@ jobs:
         run: .venv/bin/pytest -v
 
       - name: Capture hardware validation report
-        run: ./scripts/validate_env.sh --output-dir ./hw-report-${{ matrix.label }}
+        run: ./scripts/validate_env.sh --label "${{ matrix.label }}" --mode native --output-dir ./hw-report-${{ matrix.label }}
 
       - name: Upload hardware validation report
         if: always()
