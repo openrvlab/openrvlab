@@ -31,3 +31,7 @@ tmp/
 # Local VM images and snapshots (never commit)
 .vm/
 
+# Local validation report runs (share explicitly via issues/PRs)
+validation-reports/
+
+
