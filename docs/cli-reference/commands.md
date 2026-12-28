@@ -66,7 +66,11 @@ rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]
 
 **Built-in profiles:**
 - `rv64gc` — 64-bit little-endian RISC-V, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`.
+- `rv64gcv` — 64-bit little-endian RISC-V with RVV 1.0, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, v, zicsr, zifencei`.
+- `rv64gc_zba_zbb` — 64-bit little-endian RISC-V with bitmanip, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb`.
 - `rv32imac` — 32-bit little-endian RISC-V, `ilp32` ABI, base `rv32i`, requires `i, m, a, c`, disallows `f, d, v`.
+
+See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complete authoring guide.
 
 **Custom profile JSON format:**
 

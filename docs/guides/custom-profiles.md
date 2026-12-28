@@ -1,0 +1,86 @@
+# Writing Custom Target Profiles
+
+`rvkit validate` checks a RISC-V ELF binary against either a **built-in profile** or a **custom JSON profile file**.
+
+> **Important disclaimer:** A validation `pass` means available static checks found no conflict with the selected profile. It does **not** prove the binary will execute on a physical CPU.
+
+## Built-in profiles
+
+| Name | ELF / ABI | Base ISA | Key expectations |
+|---|---|---|---|
+| `rv64gc` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, zicsr, zifencei` |
+| `rv64gcv` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, v, zicsr, zifencei` |
+| `rv64gc_zba_zbb` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb` |
+| `rv32imac` | `ELF32`, little-endian, `ilp32` | `rv32i` | Requires `i, m, a, c`; disallows `f, d, v` |
+
+Run a built-in profile by name:
+
+```bash
+rvkit validate program.elf --profile rv64gcv
+```
+
+## Custom profile JSON format
+
+Save a `.json` file and pass its path to `--profile`:
+
+```bash
+rvkit validate program.elf --profile ./my-board-profile.json
+```
+
+### Top-level fields
+
+- `schema_version` *(string, optional)*: `"1.0"`.
+- `name` *(string, required)*: non-empty profile identifier.
+- `description` *(string, optional)*: human-readable summary.
+- `expectations` *(object, required)*: map of validation rules (see below). Unknown keys are rejected with exit code `2`.
+- `notes` *(string, optional)*: free-form guidance or provenance notes.
+
+### Supported `expectations` fields
+
+| Key | Type | Rule ID(s) | Description |
+|---|---|---|---|
+| `elf_class` | `string` | `elf.class` | Expected ELF class (`"ELF64"` or `"ELF32"`). |
+| `machine` | `string` | `elf.machine` | Expected machine string (e.g., `"RISC-V"`). |
+| `endianness` | `string` | `elf.endianness` | Expected byte order (`"little"` or `"big"`). |
+| `abi` | `string` or `string[]` | `elf.abi` | Allowed ABI name(s) derived from `e_flags` (e.g., `"lp64d"` or `["lp64", "lp64d"]`). |
+| `required_base_isa` | `string` | `isa.base` | Expected declared base ISA from `.riscv.attributes` (e.g., `"rv64i"`, `"rv32i"`). |
+| `required_extensions` | `string[]` | `ext.required.<ext>` | Extensions that must appear in declared `Tag_RISCV_arch`. |
+| `disallowed_extensions` | `string[]` | `ext.disallowed.<ext>` | Extensions that must **not** appear in declared `Tag_RISCV_arch`. |
+| `disallowed_observed_extensions` | `string[]` | `ext.disallowed_observed.<ext>` | Extension hints that must **not** appear in static disassembly (e.g., `["V"]`, `["M"]`). |
+| `required_tools` | `string[]` | `tool.required.<role>` | Backend tool roles that must be discovered (`"readelf"`, `"objdump"`). |
+
+## Check statuses & exit codes
+
+Every rule produces one of four statuses along with exact evidence:
+
+- **`pass`** — available evidence satisfied the rule.
+- **`fail`** — available evidence contradicted the rule (overall exit code `1`, `status: "validation_failed"`).
+- **`unknown`** — evidence was absent or unparseable (e.g., missing `.riscv.attributes` or zero decoded instructions). Never treated as a silent pass or a false failure.
+- **`not_checked`** — required backend tool or input source was unavailable for that rule.
+
+Overall exit codes:
+- `0` — no rules reported `fail` (check `summary.unknown` and `summary.not_checked` for incomplete checks).
+- `1` — one or more rules reported `fail`.
+- `2` — operational/input error (missing file, malformed/non-ELF input, invalid profile JSON, unknown expectation key, or no backend tools found).
+
+## Example custom board profile
+
+```json
+{
+  "schema_version": "1.0",
+  "name": "example-rv64-no-vector",
+  "description": "Custom 64-bit Linux profile disallowing declared or observed vector usage.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": ["lp64", "lp64d"],
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "c"],
+    "disallowed_extensions": ["v"],
+    "disallowed_observed_extensions": ["V"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Example only — confirm real silicon extensions from authoritative board/kernel documentation."
+}
+```

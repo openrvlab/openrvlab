@@ -12,7 +12,7 @@ OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF
 - **`rvkit isa <file.elf> [--format text|json]`** — Strictly separates:
   - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser.
   - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, decoding anomalies, and conservative extension hints).
-- **`rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`rv64gc`, `rv32imac`) or custom JSON profiles. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence.
+- **`rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`rv64gc`, `rv64gcv`, `rv64gc_zba_zbb`, `rv32imac`) or custom JSON profiles. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence.
 - **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
 - **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
 
@@ -70,6 +70,7 @@ Unit tests use captured GNU and LLVM tool outputs so they run even without a RIS
 
 - [Installation guide](docs/getting-started/install.md)
 - [CLI command reference](docs/cli-reference/commands.md)
+- [Custom target profiles guide](docs/guides/custom-profiles.md)
 - [JSON output schema (`1.0`)](docs/architecture/json-schema.md)
 - [Orange Pi RV2 hardware notes](docs/hardware/orange-pi-rv2.md)
 - [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
