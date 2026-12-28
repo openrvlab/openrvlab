@@ -213,3 +213,52 @@ def test_integration_validate_rv64gcv_and_bitmanip_profiles() -> None:
     assert by_id_b["ext.required.zbb"]["status"] == "fail"
     assert by_id_b["ext.required.zba"]["evidence"]
     assert by_id_b["ext.required.zbb"]["evidence"]
+
+
+def test_integration_compare_inspect_and_isa_reports(tmp_path: Path) -> None:
+    ins_gc = tmp_path / "inspect_gc.json"
+    ins_gcv = tmp_path / "inspect_gcv.json"
+    isa_gc = tmp_path / "isa_gc.json"
+    isa_gcv = tmp_path / "isa_gcv.json"
+
+    for out_path, cmd in (
+        (ins_gc, ["inspect", str(FIXTURES / "rv64gc.elf"), "--format", "json"]),
+        (ins_gcv, ["inspect", str(FIXTURES / "rv64gcv.elf"), "--format", "json"]),
+        (isa_gc, ["isa", str(FIXTURES / "rv64gc.elf"), "--format", "json"]),
+        (isa_gcv, ["isa", str(FIXTURES / "rv64gcv.elf"), "--format", "json"]),
+    ):
+        r = _run_rvkit(cmd)
+        assert r.returncode == 0
+        out_path.write_text(r.stdout, encoding="utf-8")
+
+    # Compare inspect JSON + text
+    res_ins_json = _run_rvkit(["compare", str(ins_gc), str(ins_gcv), "--format", "json"])
+    assert res_ins_json.returncode == 0
+    payload_ins = json.loads(res_ins_json.stdout)
+    _assert_envelope(payload_ins, "compare", "success")
+    assert payload_ins["data"]["report_command"] == "inspect"
+    assert payload_ins["data"]["has_differences"] is True
+
+    res_ins_text = _run_rvkit(["compare", str(ins_gc), str(ins_gcv)])
+    assert res_ins_text.returncode == 0
+    assert "Size Deltas" in res_ins_text.stdout
+
+    # Compare isa JSON + text
+    res_isa_json = _run_rvkit(["compare", str(isa_gc), str(isa_gcv), "--format", "json"])
+    assert res_isa_json.returncode == 0
+    payload_isa = json.loads(res_isa_json.stdout)
+    _assert_envelope(payload_isa, "compare", "success")
+    assert "v" in payload_isa["data"]["diff"]["declared_diff"]["extensions"]["added"]
+    assert "V" in payload_isa["data"]["diff"]["observed_diff"]["extension_hints"]["added"]
+
+    res_isa_text = _run_rvkit(["compare", str(isa_gc), str(isa_gcv)])
+    assert res_isa_text.returncode == 0
+    assert "A. Declared Attributes Diff" in res_isa_text.stdout
+    assert "B. Observed Disassembly Diff" in res_isa_text.stdout
+
+    # Mismatched report types exit 2
+    res_mismatch = _run_rvkit(["compare", str(ins_gc), str(isa_gc), "--format", "json"])
+    assert res_mismatch.returncode == 2
+    payload_mm = json.loads(res_mismatch.stdout)
+    _assert_envelope(payload_mm, "compare", "error")
+    assert payload_mm["diagnostics"][0]["code"] == "command_mismatch"
