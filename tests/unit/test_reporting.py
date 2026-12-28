@@ -48,3 +48,23 @@ def test_format_text_validate_includes_disclaimer() -> None:
     assert "Result: PASS" in out
     assert "does not prove" in out
     assert "physical CPU" in out
+
+
+def test_format_text_isa_rvv_displays_vector_sections() -> None:
+    env = analyze_isa(FIXTURES / "rv64gcv.elf")
+    out = format_text(env)
+    assert "RVV declared:" in out
+    assert "min_vlen=128b" in out
+    assert "RVV observed:" in out
+    assert "config:1" in out
+    assert "load_store:3" in out
+    assert "integer_arith:1" in out
+    assert "vsetvli:1" in out
+
+
+def test_format_text_isa_non_vector_omits_rvv_lines() -> None:
+    for fixture in ("rv64gc.elf", "rv32imac.elf"):
+        env = analyze_isa(FIXTURES / fixture)
+        out = format_text(env)
+        assert "RVV declared:" not in out
+        assert "RVV observed:" not in out

@@ -146,6 +146,21 @@ def format_isa_text(envelope: dict[str, Any]) -> str:
         lines.append(f"  Parse valid:        {parsed.get('valid')}")
         exts = parsed.get("extension_names") or []
         lines.append(f"  Declared exts:      {', '.join(exts) if exts else 'none'}")
+        vec_attr = declared.get("vector_attributes") or {}
+        if vec_attr.get("declared_vector_present"):
+            parts: list[str] = []
+            if vec_attr.get("has_v_extension"):
+                ver = vec_attr.get("v_version")
+                parts.append(f"v {ver}" if ver else "v")
+            if vec_attr.get("zve_extensions"):
+                parts.append("zve=" + ",".join(vec_attr["zve_extensions"]))
+            if vec_attr.get("zvl_extensions"):
+                parts.append("zvl=" + ",".join(vec_attr["zvl_extensions"]))
+            if vec_attr.get("min_vlen_bits") is not None:
+                parts.append(f"min_vlen={vec_attr['min_vlen_bits']}b")
+            if vec_attr.get("other_vector_extensions"):
+                parts.append("other=" + ",".join(vec_attr["other_vector_extensions"]))
+            lines.append(f"  RVV declared:       {'; '.join(parts)}")
 
     lines.extend(["", "B. Statically Observed Disassembly Usage (not a runtime trace):"])
     if not observed.get("available"):
@@ -170,6 +185,16 @@ def format_isa_text(envelope: dict[str, Any]) -> str:
             top_str = ", ".join(f"{m['mnemonic']}:{m['count']}" for m in top)
             suffix = f" (+{len(mnemonics) - 12} more)" if len(mnemonics) > 12 else ""
             lines.append(f"  Top mnemonics:      {top_str}{suffix}")
+        vec_obs = observed.get("vector_summary") or {}
+        total_vec = int(vec_obs.get("total_vector_instructions") or 0)
+        if total_vec > 0:
+            by_class = vec_obs.get("by_class") or {}
+            cls_str = ", ".join(f"{k}:{v}" for k, v in by_class.items())
+            lines.append(f"  RVV observed:       {total_vec} insns ({cls_str})")
+            vec_mnems = vec_obs.get("mnemonics") or []
+            if vec_mnems:
+                vm_str = ", ".join(f"{m['mnemonic']}:{m['count']}" for m in vec_mnems[:10])
+                lines.append(f"  RVV mnemonics:      {vm_str}")
 
     limitations = data.get("limitations") or []
     if limitations:
