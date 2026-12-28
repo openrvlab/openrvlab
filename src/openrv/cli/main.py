@@ -45,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     builtins = ", ".join(list_builtin_profiles())
     parser = argparse.ArgumentParser(
         prog="rvkit",
-        description="OpenRV Lab 0.1.0 — RISC-V Binary Intelligence CLI toolkit.",
+        description=f"OpenRV Lab {__version__} — RISC-V Binary Intelligence CLI toolkit.",
         epilog=(
             "Exit codes: 0 = success, 1 = validation failure, 2 = operational/input error. "
             f"Built-in profiles: {builtins}."

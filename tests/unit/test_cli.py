@@ -15,7 +15,7 @@ def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
     code = main(["--version"])
     captured = capsys.readouterr()
     assert code == EXIT_SUCCESS
-    assert captured.out.strip() == "0.1.0"
+    assert captured.out.strip() == "0.2.0"
 
 
 def test_cli_help(capsys: pytest.CaptureFixture[str]) -> None:
