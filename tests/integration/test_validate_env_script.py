@@ -196,3 +196,43 @@ def test_validate_env_script_asks_for_pr_when_machine_report_missing(tmp_path: P
     assert res_exists.returncode == 0
     assert "already exists" in res_exists.stdout
     assert "don't have a validation report" not in res_exists.stdout
+
+
+def test_validate_env_script_auto_pr_falls_back_when_gh_unauthenticated(tmp_path: Path) -> None:
+    import os
+    import stat
+
+    fake_bin = tmp_path / "fakebin"
+    fake_bin.mkdir()
+    fake_gh = fake_bin / "gh"
+    fake_gh.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    fake_gh.chmod(fake_gh.stat().st_mode | stat.S_IXUSR)
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+
+    reports_dir = tmp_path / "reports"
+    published_dir = tmp_path / "published"
+    res = subprocess.run(
+        [
+            str(SCRIPT),
+            "--skip-pytest",
+            "--reports-dir",
+            str(reports_dir),
+            "--published-dir",
+            str(published_dir),
+            "--label",
+            "test-board",
+            "--auto-pr",
+        ],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+    )
+    assert res.returncode == 0
+    assert "not authenticated" in res.stdout
+    assert "Next steps to submit a PR:" in res.stdout
+    staged = list((published_dir / "test-board").glob("*/validation-report.md"))
+    assert len(staged) == 1
