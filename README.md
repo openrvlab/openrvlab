@@ -59,6 +59,12 @@ Exit codes:
 pytest
 ```
 
+To capture a full reproducible environment snapshot (`validation-report.md` + `inspect`/`isa`/`validate`/`bench` JSON outputs + `pytest` summary) on a host or RISC-V board:
+
+```bash
+./scripts/validate_env.sh --output-dir ./validation-output
+```
+
 Unit tests use captured GNU and LLVM tool outputs so they run even without a RISC-V cross-toolchain. Integration tests exercise the CLI against controlled fixtures and mocked tool environments.
 
 ## Limitations

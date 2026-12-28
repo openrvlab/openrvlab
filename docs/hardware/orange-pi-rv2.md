@@ -4,6 +4,16 @@
 
 No Orange Pi RV2 board output or native execution logs were available in the environment where OpenRV Lab 0.1.0 was built and tested. In accordance with OpenRV Lab's engineering principles (*evidence over claims*), this release does **not** claim physical validation or hardware ISA support on the Orange Pi RV2.
 
+## Reproducible validation command
+
+Once physical Orange Pi RV2 hardware is available, clone this repository, install `rvkit` in a virtual environment, and run:
+
+```bash
+./scripts/validate_env.sh --output-dir ./orange-pi-rv2-report
+```
+
+This generates `validation-report.md` alongside `inspect.json`, `isa.json`, `validate.json`, `bench.json`, and `pytest.txt` with exact system, CPU, and toolchain versions without modifying tracked repository files.
+
 ## Planned validation checklist
 
 Before publishing Orange Pi RV2 results, capture and record from the physical unit:
