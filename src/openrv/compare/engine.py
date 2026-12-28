@@ -1,4 +1,4 @@
-"""Deterministic diff engine for saved `rvkit inspect` and `rvkit isa` JSON reports."""
+"""Deterministic diff engine for saved `rvkit` inspect, isa, and bench JSON reports."""
 
 from __future__ import annotations
 
@@ -14,13 +14,34 @@ from openrv.core.models import (
     build_envelope,
 )
 
-SUPPORTED_COMPARE_COMMANDS = ("inspect", "isa")
+SUPPORTED_COMPARE_COMMANDS = ("inspect", "isa", "bench")
 
 COMPARE_DISCLAIMER = (
     "This comparison reflects static ELF metadata and disassembly observations only. "
     "Differences in sizes, extensions, or static instruction counts do not imply "
     "runtime performance improvements or speedups."
 )
+BENCH_COMPARE_DISCLAIMER = (
+    "Timing deltas reflect wall-clock measurements from the recorded runs only. "
+    "Do not treat noisy or cross-environment differences as conclusive speedup claims."
+)
+
+
+def _float_delta(a: Any, b: Any) -> dict[str, float | None]:
+    a_val = float(a) if isinstance(a, (int, float)) and not isinstance(a, bool) else None
+    b_val = float(b) if isinstance(b, (int, float)) and not isinstance(b, bool) else None
+    delta = round(b_val - a_val, 4) if (a_val is not None and b_val is not None) else None
+    pct = (
+        round(((b_val - a_val) / a_val) * 100.0, 2)
+        if (a_val is not None and b_val is not None and a_val > 0)
+        else None
+    )
+    return {
+        "baseline": round(a_val, 4) if a_val is not None else None,
+        "candidate": round(b_val, 4) if b_val is not None else None,
+        "delta": delta,
+        "percent_change": pct,
+    }
 
 
 def _num_delta(a: Any, b: Any) -> dict[str, int | None]:
@@ -368,6 +389,111 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
     }, has_diff
 
 
+def _diff_bench(
+    base_data: dict[str, Any], cand_data: dict[str, Any]
+) -> tuple[dict[str, Any], bool, list[Diagnostic]]:
+    diagnostics: list[Diagnostic] = []
+
+    base_stats = base_data.get("stats") or {}
+    cand_stats = cand_data.get("stats") or {}
+    timing_deltas = {
+        key: _float_delta(base_stats.get(key), cand_stats.get(key))
+        for key in ("min_ms", "median_ms", "mean_ms", "max_ms", "stdev_ms")
+    }
+
+    base_env = base_data.get("environment") or {}
+    cand_env = cand_data.get("environment") or {}
+    environment_changes: list[dict[str, Any]] = []
+    other_env_fields: list[str] = []
+    exec_mode_mismatch = False
+
+    for field in ("os", "kernel", "arch", "cpu_model", "runner", "execution_mode"):
+        a_val = base_env.get(field)
+        b_val = cand_env.get(field)
+        if a_val != b_val:
+            environment_changes.append({"field": field, "baseline": a_val, "candidate": b_val})
+            if field == "execution_mode":
+                exec_mode_mismatch = True
+            else:
+                other_env_fields.append(field)
+
+    if exec_mode_mismatch:
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="execution_mode_mismatch",
+                message=(
+                    f"Execution mode differs between baseline ('{base_env.get('execution_mode')}') "
+                    f"and candidate ('{cand_env.get('execution_mode')}')."
+                ),
+                hint="Do not compare native and emulated (QEMU) timings as equivalent performance measurements.",
+            )
+        )
+    if other_env_fields:
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="environment_mismatch",
+                message=(
+                    "Benchmark environment metadata differs on field(s): "
+                    f"{', '.join(other_env_fields)}."
+                ),
+                hint="Verify host, kernel, CPU, and runner parity before interpreting timing deltas.",
+            )
+        )
+
+    base_cfg = base_data.get("config") or {}
+    cand_cfg = cand_data.get("config") or {}
+    base_ok = base_data.get("all_runs_succeeded")
+    cand_ok = cand_data.get("all_runs_succeeded")
+    run_metadata = {
+        "warmup": {
+            "baseline": base_cfg.get("warmup"),
+            "candidate": cand_cfg.get("warmup"),
+            "changed": base_cfg.get("warmup") != cand_cfg.get("warmup"),
+        },
+        "runs": {
+            "baseline": base_cfg.get("runs"),
+            "candidate": cand_cfg.get("runs"),
+            "changed": base_cfg.get("runs") != cand_cfg.get("runs"),
+        },
+        "all_succeeded": {
+            "baseline": base_ok,
+            "candidate": cand_ok,
+            "changed": base_ok != cand_ok,
+        },
+    }
+
+    if run_metadata["warmup"]["changed"] or run_metadata["runs"]["changed"]:
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="run_config_mismatch",
+                message="Benchmark warmup or run count differs between baseline and candidate reports.",
+            )
+        )
+    if base_ok is False or cand_ok is False:
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="bench_incomplete_runs",
+                message="One or both benchmark reports contain non-zero exit runs.",
+            )
+        )
+
+    has_diff = bool(
+        any(v["delta"] not in (0, 0.0, None) for v in timing_deltas.values())
+        or environment_changes
+        or any(entry["changed"] for entry in run_metadata.values())
+    )
+
+    return {
+        "timing_deltas": timing_deltas,
+        "environment_changes": environment_changes,
+        "run_metadata": run_metadata,
+    }, has_diff, diagnostics
+
+
 def compare_reports(baseline_path: str | Path, candidate_path: str | Path) -> dict[str, Any]:
     """Compare two saved `rvkit` v1.0 JSON reports deterministically."""
     base_str = str(baseline_path)
@@ -412,15 +538,21 @@ def compare_reports(baseline_path: str | Path, candidate_path: str | Path) -> di
                         f"Cannot compare '{base_cmd}' report ({base_str}) with "
                         f"'{cand_cmd}' report ({cand_str})."
                     ),
-                    hint="Both reports must be produced by the same command (`inspect` or `isa`).",
+                    hint="Both reports must be produced by the same command (`inspect`, `isa`, or `bench`).",
                 )
             ],
         )
 
+    diagnostics: list[Diagnostic] = []
     if base_cmd == "inspect":
         diff, has_diff = _diff_inspect(base_env["data"], cand_env["data"])
-    else:
+        disclaimer = COMPARE_DISCLAIMER
+    elif base_cmd == "isa":
         diff, has_diff = _diff_isa(base_env["data"], cand_env["data"])
+        disclaimer = COMPARE_DISCLAIMER
+    else:
+        diff, has_diff, diagnostics = _diff_bench(base_env["data"], cand_env["data"])
+        disclaimer = BENCH_COMPARE_DISCLAIMER
 
     return build_envelope(
         command="compare",
@@ -440,7 +572,7 @@ def compare_reports(baseline_path: str | Path, candidate_path: str | Path) -> di
             },
             "has_differences": has_diff,
             "diff": diff,
-            "disclaimer": COMPARE_DISCLAIMER,
+            "disclaimer": disclaimer,
         },
-        diagnostics=[],
+        diagnostics=diagnostics,
     )
