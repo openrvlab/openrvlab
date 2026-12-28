@@ -23,7 +23,7 @@ def test_cli_help(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert code == EXIT_SUCCESS
     assert "usage: rvkit" in captured.out
-    for token in ("inspect", "isa", "validate", "compare", "rv64gc", "rv32imac", "rv64gcv", "rv64gc_zba_zbb"):
+    for token in ("inspect", "isa", "validate", "compare", "bench", "rv64gc", "rv32imac", "rv64gcv", "rv64gc_zba_zbb"):
         assert token in captured.out
 
 
@@ -99,3 +99,22 @@ def test_cli_validate_requires_file_and_profile_without_list_flag() -> None:
     assert main(["validate"]) == EXIT_ERROR
     assert main(["validate", str(FIXTURES / "rv64gc.elf")]) == EXIT_ERROR
     assert main(["validate", "--profile", "rv64gc"]) == EXIT_ERROR
+
+
+def test_cli_bench_json_and_invalid_args(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    import stat
+    import sys
+
+    script = tmp_path / "noop.py"
+    script.write_text(f"#!{sys.executable}\nprint('ok')\n", encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+
+    code = main(["bench", str(script), "--warmup", "0", "--runs", "2", "--format", "json"])
+    out = capsys.readouterr().out
+    assert code == EXIT_SUCCESS
+    payload = json.loads(out)
+    assert payload["command"] == "bench"
+    assert payload["status"] == "success"
+    assert len(payload["data"]["samples"]) == 2
+
+    assert main(["bench", str(script), "--runs", "0"]) == EXIT_ERROR

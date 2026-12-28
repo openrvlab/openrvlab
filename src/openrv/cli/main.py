@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from openrv import __version__
+from openrv.bench.runner import run_bench
 from openrv.binary.inspector import inspect_elf
 from openrv.compare.engine import compare_reports
 from openrv.core.models import (
@@ -132,14 +133,57 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text).",
     )
 
+    # bench
+    bench_p = subparsers.add_parser(
+        "bench",
+        help="Benchmark an executable workload with warmups, timing stats, and host/emulation metadata.",
+    )
+    bench_p.add_argument("binary", help="Path to the target executable or binary to benchmark.")
+    bench_p.add_argument(
+        "--warmup",
+        type=int,
+        default=1,
+        help="Number of unmeasured warm-up runs (default: 1).",
+    )
+    bench_p.add_argument(
+        "--runs",
+        type=int,
+        default=5,
+        help="Number of measured runs (default: 5).",
+    )
+    bench_p.add_argument(
+        "--runner",
+        default=None,
+        help="Optional runner prefix command (e.g. 'qemu-riscv64' or 'qemu-riscv64 -L /usr/riscv64-linux-gnu').",
+    )
+    bench_p.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        help="Per-run timeout in seconds (default: 30.0).",
+    )
+    bench_p.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI main entry point returning an explicit POSIX exit code."""
     parser = build_parser()
+    raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
+    passthrough_args: list[str] = []
+    if "--" in raw_argv:
+        sep_idx = raw_argv.index("--")
+        passthrough_args = raw_argv[sep_idx + 1 :]
+        raw_argv = raw_argv[:sep_idx]
     try:
-        args = parser.parse_args(argv)
+        args = parser.parse_args(raw_argv)
     except SystemExit as exc:
         code = exc.code
         if code is None:
@@ -175,6 +219,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             envelope = validate_elf(args.file, args.profile, search_path=search_path)
     elif args.command == "compare":
         envelope = compare_reports(args.baseline, args.candidate)
+    elif args.command == "bench":
+        envelope = run_bench(
+            args.binary,
+            warmup=args.warmup,
+            runs=args.runs,
+            runner=args.runner,
+            target_args=passthrough_args,
+            timeout=args.timeout,
+        )
     else:
         parser.error(f"Unknown command: {args.command}")
         return EXIT_ERROR
