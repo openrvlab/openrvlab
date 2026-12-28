@@ -10,6 +10,7 @@ from typing import Any
 
 from openrv import __version__
 from openrv.binary.inspector import inspect_elf
+from openrv.compare.engine import compare_reports
 from openrv.core.models import (
     EXIT_ERROR,
     EXIT_SUCCESS,
@@ -105,6 +106,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text).",
     )
 
+    # compare
+    compare_p = subparsers.add_parser(
+        "compare",
+        help="Deterministically diff two saved `rvkit inspect` or `rvkit isa` JSON reports.",
+    )
+    compare_p.add_argument("baseline", help="Path to the baseline JSON report.")
+    compare_p.add_argument("candidate", help="Path to the candidate JSON report.")
+    compare_p.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     return parser
 
 
@@ -129,6 +145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         envelope = analyze_isa(args.file, search_path=search_path)
     elif args.command == "validate":
         envelope = validate_elf(args.file, args.profile, search_path=search_path)
+    elif args.command == "compare":
+        envelope = compare_reports(args.baseline, args.candidate)
     else:
         parser.error(f"Unknown command: {args.command}")
         return EXIT_ERROR
