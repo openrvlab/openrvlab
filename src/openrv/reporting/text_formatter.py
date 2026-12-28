@@ -216,6 +216,23 @@ def format_isa_text(envelope: dict[str, Any]) -> str:
 
 def format_validate_text(envelope: dict[str, Any]) -> str:
     data = envelope.get("data", {})
+    if "profiles" in data:
+        profiles = data.get("profiles") or []
+        lines = [
+            f"OpenRV Lab {envelope.get('openrv_version')} — built-in target profiles ({len(profiles)})",
+            "",
+        ]
+        if not profiles:
+            lines.append("  (none)")
+        else:
+            width = max(len(str(p.get("name", ""))) for p in profiles)
+            for prof in profiles:
+                name = str(prof.get("name", ""))
+                desc = prof.get("description") or "No description provided."
+                lines.append(f"  {name:<{width}}  {desc}")
+        lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+        return "\n".join(lines)
+
     lines = [
         f"OpenRV Lab {envelope.get('openrv_version')} — validate",
         f"File: {envelope.get('input', {}).get('path')}",

@@ -16,12 +16,14 @@ from openrv.core.models import (
     EXIT_SUCCESS,
     EXIT_VALIDATION_FAILED,
     STATUS_ERROR,
+    STATUS_SUCCESS,
     STATUS_VALIDATION_FAILED,
+    build_envelope,
 )
 from openrv.isa.analyzer import analyze_isa
 from openrv.reporting.json_formatter import format_json
 from openrv.reporting.text_formatter import format_text
-from openrv.validation.loader import list_builtin_profiles
+from openrv.validation.loader import list_builtin_profile_details, list_builtin_profiles
 from openrv.validation.validator import validate_elf
 
 
@@ -92,11 +94,20 @@ def build_parser() -> argparse.ArgumentParser:
         "validate",
         help="Validate a RISC-V ELF binary against a built-in or custom JSON target profile.",
     )
-    validate_p.add_argument("file", help="Path to the RISC-V ELF binary to validate.")
+    validate_p.add_argument(
+        "file",
+        nargs="?",
+        help="Path to the RISC-V ELF binary to validate (omitted with --list-profiles).",
+    )
     validate_p.add_argument(
         "--profile",
-        required=True,
+        required=False,
         help=f"Built-in profile name ({builtins}) or path to a custom profile JSON file.",
+    )
+    validate_p.add_argument(
+        "--list-profiles",
+        action="store_true",
+        help="List all built-in target profiles and exit 0.",
     )
     validate_p.add_argument(
         "--format",
@@ -144,7 +155,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command == "isa":
         envelope = analyze_isa(args.file, search_path=search_path)
     elif args.command == "validate":
-        envelope = validate_elf(args.file, args.profile, search_path=search_path)
+        if args.list_profiles:
+            profiles = list_builtin_profile_details()
+            envelope = build_envelope(
+                command="validate",
+                input_path=None,
+                status=STATUS_SUCCESS,
+                data={"profiles": profiles},
+                diagnostics=[],
+            )
+        else:
+            if not args.file or not args.profile:
+                try:
+                    validate_p.error(
+                        "the following arguments are required unless --list-profiles is set: file, --profile"
+                    )
+                except SystemExit as exc:
+                    return exc.code if isinstance(exc.code, int) else EXIT_ERROR
+            envelope = validate_elf(args.file, args.profile, search_path=search_path)
     elif args.command == "compare":
         envelope = compare_reports(args.baseline, args.candidate)
     else:

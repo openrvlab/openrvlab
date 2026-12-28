@@ -34,6 +34,25 @@ def list_builtin_profiles() -> list[str]:
     return sorted(names)
 
 
+def list_builtin_profile_details() -> list[dict[str, Any]]:
+    """Return sorted metadata summaries for all bundled target profiles."""
+    details: list[dict[str, Any]] = []
+    for name in list_builtin_profiles():
+        profile, source, err = load_profile(name)
+        if err is not None or profile is None:
+            continue
+        details.append(
+            {
+                "name": profile["name"],
+                "description": profile.get("description"),
+                "source": source,
+                "schema_version": profile.get("schema_version"),
+                "notes": profile.get("notes"),
+            }
+        )
+    return details
+
+
 def validate_profile_schema(profile: Any, source: str) -> Diagnostic | None:
     """Validate basic structure and field types of a loaded profile dictionary."""
     if not isinstance(profile, dict):

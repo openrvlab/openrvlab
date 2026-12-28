@@ -66,7 +66,7 @@ class Envelope:
     """Public v1.0 JSON response envelope for structured commands."""
 
     command: str
-    input_path: str
+    input_path: str | None
     status: str
     data: dict[str, Any] = field(default_factory=dict)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -88,7 +88,7 @@ class Envelope:
 def build_envelope(
     *,
     command: str,
-    input_path: str,
+    input_path: str | None,
     status: str,
     data: dict[str, Any] | None = None,
     diagnostics: list[Diagnostic] | None = None,
