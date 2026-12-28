@@ -10,6 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 REPORTS_DIR="${REPO_ROOT}/validation-reports"
+PUBLISHED_DIR="${REPO_ROOT}/docs/hardware/reports"
 OUTPUT_DIR=""
 OUTPUT_DIR_EXPLICIT=0
 LABEL="host"
@@ -20,6 +21,7 @@ PROFILE="rv64gc"
 BENCH_CMD=""
 SKIP_PYTEST=0
 LIST_REPORTS=0
+NO_PROMPT=0
 
 usage() {
   cat <<'EOF'
@@ -35,6 +37,8 @@ Run a non-destructive validation snapshot for OpenRV Lab (rvkit):
 Options:
   --reports-dir DIR     Root directory storing all validation runs
                         (default: ./validation-reports)
+  --published-dir DIR   Tracked directory checked for existing machine reports
+                        (default: ./docs/hardware/reports)
   --output-dir DIR      Explicit folder for this run instead of auto-naming
                         inside --reports-dir
   --label NAME          Short label for this environment (e.g. orange-pi-rv2,
@@ -51,6 +55,7 @@ Options:
   --bench-cmd PATH      Safe native executable for rvkit bench smoke check
                         (default: /bin/true)
   --skip-pytest         Skip running pytest
+  --no-prompt           Do not ask interactively to stage a PR copy
   --list-reports        List all validation runs stored in --reports-dir and exit 0
   -h, --help            Show this help message and exit
 EOF
@@ -149,6 +154,11 @@ while [[ $# -gt 0 ]]; do
       REPORTS_DIR="$2"
       shift 2
       ;;
+    --published-dir)
+      [[ $# -ge 2 ]] || { echo "Error: --published-dir requires a value" >&2; exit 2; }
+      PUBLISHED_DIR="$2"
+      shift 2
+      ;;
     --output-dir)
       [[ $# -ge 2 ]] || { echo "Error: --output-dir requires a value" >&2; exit 2; }
       OUTPUT_DIR="$2"
@@ -193,6 +203,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-pytest)
       SKIP_PYTEST=1
+      shift
+      ;;
+    --no-prompt)
+      NO_PROMPT=1
       shift
       ;;
     --list-reports)
@@ -466,12 +480,72 @@ if [[ -n "${ABS_REPORTS}" && "${ABS_OUT_PARENT}" == "${ABS_REPORTS}" ]]; then
   rebuild_index "${REPORTS_DIR}"
 fi
 
-echo "OpenRV Lab validation report written to: ${REPORT_PATH}"
-echo "Artifacts directory: ${OUTPUT_DIR}"
+echo ""
+echo "=== OpenRV Lab Validation Summary ==="
+echo "Report:         ${REPORT_PATH}"
+echo "Artifacts dir:  ${OUTPUT_DIR}"
 if [[ -n "${ABS_REPORTS}" && "${ABS_OUT_PARENT}" == "${ABS_REPORTS}" && -f "${REPORTS_DIR}/INDEX.md" ]]; then
-  echo "Reports index updated: ${REPORTS_DIR}/INDEX.md"
+  echo "Reports index:  ${REPORTS_DIR}/INDEX.md"
 fi
-echo "pytest: ${PYTEST_STATUS} (${PYTEST_SUMMARY})"
+echo "Label / Arch:   ${SAFE_LABEL} / ${ARCH} (mode: ${EXEC_MODE})"
+echo "pytest:         ${PYTEST_STATUS} (${PYTEST_SUMMARY})"
+echo "Smoke checks:"
+printf '%s' "${SMOKE_ROWS}" | sed 's/^/  /'
 echo "Overall status: $([[ "${OVERALL_FAIL}" -eq 0 ]] && echo "PASS" || echo "FAIL")"
+
+# Check whether a published report for this machine type already exists.
+RUN_FOLDER_NAME="$(basename "${OUTPUT_DIR}")"
+MACHINE_PUBLISHED_DIR="${PUBLISHED_DIR}/${SAFE_LABEL}"
+EXISTING_PUBLISHED=0
+if [[ -d "${MACHINE_PUBLISHED_DIR}" ]] && find "${MACHINE_PUBLISHED_DIR}" -mindepth 2 -maxdepth 2 -name "validation-report.md" 2>/dev/null | grep -q .; then
+  EXISTING_PUBLISHED=1
+fi
+
+echo ""
+if [[ "${EXISTING_PUBLISHED}" -eq 1 ]]; then
+  echo "Published report status: A report for '${SAFE_LABEL}' already exists in ${MACHINE_PUBLISHED_DIR}."
+else
+  echo "Help us grow OpenRV Lab!"
+  echo "We don't have a validation report for machine type '${SAFE_LABEL}' (${ARCH}) yet."
+  echo "Can you help us by sharing this report in a PR (or GitHub issue)?"
+
+  stage_commands() {
+    local dest_root="$1"
+    local run_name="$2"
+    local lbl="$3"
+    cat <<EOF
+Next steps to submit a PR:
+  1. Review '${dest_root}/${run_name}/validation-report.md' and remove any private paths/hostnames.
+  2. git checkout -b docs/report-${lbl}
+  3. git add '${dest_root}/${run_name}'
+  4. git commit -m "docs(hardware): add ${lbl} validation report"
+  5. git push -u origin docs/report-${lbl}
+  6. Open a PR on https://github.com/openrvlab/openrvlab/pulls
+     (Or paste validation-report.md into an issue: https://github.com/openrvlab/openrvlab/issues/new/choose)
+EOF
+  }
+
+  if [[ "${NO_PROMPT}" -eq 0 && -t 0 ]]; then
+    printf "Copy this run into %s/%s so you can submit a PR? [y/N]: " "${MACHINE_PUBLISHED_DIR}" "${RUN_FOLDER_NAME}"
+    read -r REPLY || REPLY=""
+    if [[ "${REPLY}" =~ ^[Yy]$ ]]; then
+      TARGET_PUBLISHED="${MACHINE_PUBLISHED_DIR}/${RUN_FOLDER_NAME}"
+      if [[ -e "${TARGET_PUBLISHED}" ]]; then
+        echo "Note: ${TARGET_PUBLISHED} already exists; not overwriting."
+      else
+        mkdir -p "${MACHINE_PUBLISHED_DIR}"
+        cp -r "${OUTPUT_DIR}" "${TARGET_PUBLISHED}"
+        echo "Copied report to: ${TARGET_PUBLISHED}"
+      fi
+      stage_commands "${MACHINE_PUBLISHED_DIR}" "${RUN_FOLDER_NAME}" "${SAFE_LABEL}"
+    else
+      echo "No problem! You can still contribute later by copying '${OUTPUT_DIR}' into '${MACHINE_PUBLISHED_DIR}/'."
+    fi
+  else
+    echo "To submit a PR later, copy it into the tracked reports folder:"
+    echo "  mkdir -p '${MACHINE_PUBLISHED_DIR}' && cp -r '${OUTPUT_DIR}' '${MACHINE_PUBLISHED_DIR}/${RUN_FOLDER_NAME}'"
+    stage_commands "${MACHINE_PUBLISHED_DIR}" "${RUN_FOLDER_NAME}" "${SAFE_LABEL}"
+  fi
+fi
 
 exit "${OVERALL_FAIL}"
