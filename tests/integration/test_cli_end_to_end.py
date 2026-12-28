@@ -159,3 +159,22 @@ def test_integration_isa_rv64gcv_text_and_json() -> None:
     assert "RVV declared:" in res_text.stdout
     assert "RVV observed:" in res_text.stdout
     assert "vsetvli:1" in res_text.stdout
+
+
+def test_integration_inspect_producer_metadata_rv64gc_and_rv64gcv() -> None:
+    for filename in ("rv64gc.elf", "rv64gcv.elf"):
+        target = str(FIXTURES / filename)
+        res_json = _run_rvkit(["inspect", target, "--format", "json"])
+        assert res_json.returncode == 0
+        payload = json.loads(res_json.stdout)
+        _assert_envelope(payload, "inspect", "success")
+        producer = payload["data"]["producer"]
+        assert producer["source"] == "elf_comment_section"
+        assert producer["present"] is True
+        assert producer["raw_strings"]
+        assert producer["compilers"][0]["name"] == "gcc"
+        assert producer["compilers"][0]["version"] is not None
+
+        res_text = _run_rvkit(["inspect", target])
+        assert res_text.returncode == 0
+        assert "Producer (.comment):" in res_text.stdout
