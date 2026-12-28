@@ -262,3 +262,21 @@ def test_integration_compare_inspect_and_isa_reports(tmp_path: Path) -> None:
     payload_mm = json.loads(res_mismatch.stdout)
     _assert_envelope(payload_mm, "compare", "error")
     assert payload_mm["diagnostics"][0]["code"] == "command_mismatch"
+
+
+def test_integration_validate_list_profiles_and_error() -> None:
+    res_text = _run_rvkit(["validate", "--list-profiles"])
+    assert res_text.returncode == 0
+    assert "orange-pi-rv2" in res_text.stdout
+    assert "qemu-riscv64-virt" in res_text.stdout
+
+    res_json = _run_rvkit(["validate", "--list-profiles", "--format", "json"])
+    assert res_json.returncode == 0
+    payload = json.loads(res_json.stdout)
+    _assert_envelope(payload, "validate", "success")
+    names = {p["name"] for p in payload["data"]["profiles"]}
+    assert "orange-pi-rv2" in names
+    assert "qemu-riscv64-virt" in names
+
+    res_missing = _run_rvkit(["validate"])
+    assert res_missing.returncode == 2

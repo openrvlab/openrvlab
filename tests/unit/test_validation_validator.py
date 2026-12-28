@@ -93,3 +93,19 @@ def test_validate_rv64gc_against_rv64gc_zba_zbb_fails() -> None:
     by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
     assert by_id["ext.required.zba"] == "fail"
     assert by_id["ext.required.zbb"] == "fail"
+
+
+def test_validate_rv64gc_against_qemu_riscv64_virt_passes() -> None:
+    env = validate_elf(FIXTURES / "rv64gc.elf", "qemu-riscv64-virt")
+    assert env["status"] == STATUS_SUCCESS
+    assert env["data"]["result"] == "pass"
+    assert env["data"]["summary"]["fail"] == 0
+
+
+def test_validate_rv64gcv_against_orange_pi_rv2_reports_missing_bitmanip() -> None:
+    env = validate_elf(FIXTURES / "rv64gcv.elf", "orange-pi-rv2")
+    assert env["status"] == STATUS_VALIDATION_FAILED
+    by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
+    assert by_id["ext.required.v"] == "pass"
+    assert by_id["ext.required.zba"] == "fail"
+    assert by_id["ext.required.zbb"] == "fail"

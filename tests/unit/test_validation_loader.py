@@ -12,6 +12,8 @@ def test_list_builtin_profiles() -> None:
     assert "rv32imac" in profiles
     assert "rv64gcv" in profiles
     assert "rv64gc_zba_zbb" in profiles
+    assert "orange-pi-rv2" in profiles
+    assert "qemu-riscv64-virt" in profiles
 
 
 def test_load_builtin_profile_rv64gc() -> None:
@@ -50,6 +52,38 @@ def test_load_builtin_profile_rv64gc_zba_zbb() -> None:
     assert profile["expectations"]["elf_class"] == "ELF64"
     assert profile["expectations"]["abi"] == "lp64d"
     assert {"zba", "zbb"}.issubset(set(profile["expectations"]["required_extensions"]))
+
+
+def test_load_builtin_profile_orange_pi_rv2() -> None:
+    profile, source, err = load_profile("orange-pi-rv2")
+    assert err is None
+    assert source == "builtin:orange-pi-rv2"
+    assert profile is not None
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert {"v", "zba", "zbb"}.issubset(set(profile["expectations"]["required_extensions"]))
+    assert "pending" in profile["notes"].lower()
+
+
+def test_load_builtin_profile_qemu_riscv64_virt() -> None:
+    profile, source, err = load_profile("qemu-riscv64-virt")
+    assert err is None
+    assert source == "builtin:qemu-riscv64-virt"
+    assert profile is not None
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert "emulated" in profile["notes"].lower()
+
+
+def test_list_builtin_profile_details() -> None:
+    from openrv.validation.loader import list_builtin_profile_details
+
+    details = list_builtin_profile_details()
+    names = [d["name"] for d in details]
+    assert "orange-pi-rv2" in names
+    assert "qemu-riscv64-virt" in names
+    assert all(d["source"].startswith("builtin:") for d in details)
+    assert all(d["description"] for d in details)
 
 
 def test_load_custom_profile_json(tmp_path: Path) -> None:

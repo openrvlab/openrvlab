@@ -74,3 +74,28 @@ def test_cli_missing_file_exit_two(capsys: pytest.CaptureFixture[str], tmp_path:
 
 def test_cli_invalid_argument_exit_two() -> None:
     assert main(["nonexistent-cmd"]) == EXIT_ERROR
+
+
+def test_cli_validate_list_profiles_text_and_json(capsys: pytest.CaptureFixture[str]) -> None:
+    code_text = main(["validate", "--list-profiles"])
+    out_text = capsys.readouterr().out
+    assert code_text == EXIT_SUCCESS
+    for name in ("orange-pi-rv2", "qemu-riscv64-virt", "rv32imac", "rv64gc", "rv64gc_zba_zbb", "rv64gcv"):
+        assert name in out_text
+
+    code_json = main(["validate", "--list-profiles", "--format", "json"])
+    out_json = capsys.readouterr().out
+    assert code_json == EXIT_SUCCESS
+    payload = json.loads(out_json)
+    assert payload["schema_version"] == "1.0"
+    assert payload["command"] == "validate"
+    assert payload["input"] == {"path": None}
+    assert payload["status"] == "success"
+    names = {p["name"] for p in payload["data"]["profiles"]}
+    assert {"orange-pi-rv2", "qemu-riscv64-virt", "rv64gc", "rv64gcv", "rv64gc_zba_zbb", "rv32imac"}.issubset(names)
+
+
+def test_cli_validate_requires_file_and_profile_without_list_flag() -> None:
+    assert main(["validate"]) == EXIT_ERROR
+    assert main(["validate", str(FIXTURES / "rv64gc.elf")]) == EXIT_ERROR
+    assert main(["validate", "--profile", "rv64gc"]) == EXIT_ERROR
