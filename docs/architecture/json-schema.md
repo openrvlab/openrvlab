@@ -8,7 +8,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 {
   "schema_version": "1.0",
   "openrv_version": "0.1.0",
-  "command": "inspect | isa | validate",
+  "command": "inspect | isa | validate | compare",
   "input": {
     "path": "<input-path>"
   },
@@ -29,7 +29,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 
 - `schema_version` (`string`): Public JSON schema version (`"1.0"`).
 - `openrv_version` (`string`): OpenRV Lab release version (`"0.1.0"`).
-- `command` (`string`): One of `"inspect"`, `"isa"`, or `"validate"`.
+- `command` (`string`): One of `"inspect"`, `"isa"`, `"validate"`, or `"compare"`.
 - `input.path` (`string`): Exact input file path passed by the caller.
 - `status` (`string`):
   - `"success"` (exit code `0`)
@@ -116,3 +116,13 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
   }
   ```
 - `disclaimer`: explicit statement that a validation pass does not prove physical CPU execution.
+
+## `compare` payload (`data`)
+
+- `report_command`: `"inspect"` | `"isa"`
+- `baseline` / `candidate`: `{ "path": str, "input_path": str | null, "openrv_version": str | null }`
+- `has_differences`: boolean
+- `diff`:
+  - For `inspect`: `header_changes`, `size_deltas`, `section_diff` (`added`, `removed`, `resized`), `counts_deltas` (`symbols`, `relocations`), `producer_diff`
+  - For `isa`: `declared_diff` (`base_isa`, `arch_raw`, `extensions`, `vector_attributes`) and `observed_diff` (`instruction_deltas`, `extension_hints`, `vector_summary_diff`) — strictly separated
+- `disclaimer`: explicit statement that static metadata/instruction-count differences do not imply runtime performance changes.

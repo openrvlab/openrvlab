@@ -13,10 +13,11 @@ OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF
   - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser.
   - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, decoding anomalies, and conservative extension hints).
 - **`rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`rv64gc`, `rv64gcv`, `rv64gc_zba_zbb`, `rv32imac`) or custom JSON profiles. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence.
+- **`rvkit compare <baseline.json> <candidate.json> [--format text|json]`** — Deterministically diffs two saved `rvkit inspect` or `rvkit isa` JSON reports (header/size/section/producer deltas or declared/observed ISA deltas). Static comparisons do not imply runtime performance changes.
 - **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
 - **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
 
-> **Deferred from v0.1.0:** `bench`, `compare`, and any LLVM/MLIR/JIT compiler or runtime code are intentionally deferred so v0.1.0 remains small, focused, and reliable.
+> **Deferred:** `bench` and any LLVM/MLIR/JIT compiler or runtime code are intentionally deferred so the core toolkit remains small, focused, and reliable.
 
 ## Quick start
 

@@ -100,3 +100,21 @@ See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complet
 - `not_checked` — required backend/source was unavailable for that rule.
 
 > **Disclaimer:** A validation `pass` means available checks found no conflict with the selected profile. It does **not** prove the binary will execute on a physical CPU.
+
+## `rvkit compare`
+
+Deterministically diff two saved `rvkit inspect` or `rvkit isa` JSON reports (for example, `-O2` vs `-O3`, GCC vs Clang, or `rv64gc` vs `rv64gcv`).
+
+```bash
+rvkit compare <baseline.json> <candidate.json> [--format text|json]
+```
+
+**Reported diffs:**
+- **`inspect` reports:** ELF header/ABI/flags changes, file and section size deltas, added/removed/resized sections, symbol and relocation count deltas, and `.comment` producer changes.
+- **`isa` reports:** Added/removed declared extensions and vector metadata (`declared_diff`), strictly separated from static disassembly instruction deltas, extension hints, and vector summary deltas (`observed_diff`).
+
+**Exit codes:**
+- `0` — Comparison succeeded (whether or not differences were found).
+- `2` — Missing/unreadable file, invalid JSON, unsupported `schema_version` or command, `status: "error"` input report, or mismatched report commands (e.g., `inspect` vs `isa`).
+
+> **Disclaimer:** Static metadata and instruction-count differences do **not** imply runtime performance improvements or speedups.
