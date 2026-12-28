@@ -58,13 +58,16 @@ OpenRV Lab never merges these two sections into a single unqualified "supported 
 
 ## `rvkit validate`
 
-Validate a RISC-V ELF binary against a built-in or custom JSON target profile.
+Validate a RISC-V ELF binary against a built-in or custom JSON target profile, or list bundled profiles with `--list-profiles`.
 
 ```bash
 rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]
+rvkit validate --list-profiles [--format text|json]
 ```
 
 **Built-in profiles:**
+- `orange-pi-rv2` — Provisional SpacemiT K1/X1-class 64-bit little-endian RISC-V (`lp64d`, `rv64i`, requires `GC` + `v`, `zba`, `zbb`); physical validation pending (#6).
+- `qemu-riscv64-virt` — Emulated QEMU `virt` machine baseline (`lp64d`, `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`).
 - `rv64gc` — 64-bit little-endian RISC-V, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`.
 - `rv64gcv` — 64-bit little-endian RISC-V with RVV 1.0, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, v, zicsr, zifencei`.
 - `rv64gc_zba_zbb` — 64-bit little-endian RISC-V with bitmanip, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb`.

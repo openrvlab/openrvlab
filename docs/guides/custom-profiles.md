@@ -8,10 +8,19 @@
 
 | Name | ELF / ABI | Base ISA | Key expectations |
 |---|---|---|---|
+| `orange-pi-rv2` | `ELF64`, little-endian, `lp64d` | `rv64i` | Provisional SpacemiT K1/X1-class profile: requires `GC` + `v`, `zba`, `zbb` (physical validation pending — see #6) |
+| `qemu-riscv64-virt` | `ELF64`, little-endian, `lp64d` | `rv64i` | Emulated QEMU `virt` baseline: requires `i, m, a, f, d, c, zicsr, zifencei` |
 | `rv64gc` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, zicsr, zifencei` |
 | `rv64gcv` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, v, zicsr, zifencei` |
 | `rv64gc_zba_zbb` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb` |
 | `rv32imac` | `ELF32`, little-endian, `ilp32` | `rv32i` | Requires `i, m, a, c`; disallows `f, d, v` |
+
+List all bundled profiles directly from the CLI:
+
+```bash
+rvkit validate --list-profiles
+rvkit validate --list-profiles --format json
+```
 
 Run a built-in profile by name:
 
