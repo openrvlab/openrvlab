@@ -10,6 +10,8 @@ def test_list_builtin_profiles() -> None:
     profiles = list_builtin_profiles()
     assert "rv64gc" in profiles
     assert "rv32imac" in profiles
+    assert "rv64gcv" in profiles
+    assert "rv64gc_zba_zbb" in profiles
 
 
 def test_load_builtin_profile_rv64gc() -> None:
@@ -28,6 +30,26 @@ def test_load_builtin_profile_rv32imac() -> None:
     assert profile is not None
     assert profile["expectations"]["elf_class"] == "ELF32"
     assert "d" in profile["expectations"]["disallowed_extensions"]
+
+
+def test_load_builtin_profile_rv64gcv() -> None:
+    profile, source, err = load_profile("rv64gcv")
+    assert err is None
+    assert source == "builtin:rv64gcv"
+    assert profile is not None
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert "v" in profile["expectations"]["required_extensions"]
+
+
+def test_load_builtin_profile_rv64gc_zba_zbb() -> None:
+    profile, source, err = load_profile("rv64gc_zba_zbb")
+    assert err is None
+    assert source == "builtin:rv64gc_zba_zbb"
+    assert profile is not None
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert {"zba", "zbb"}.issubset(set(profile["expectations"]["required_extensions"]))
 
 
 def test_load_custom_profile_json(tmp_path: Path) -> None:

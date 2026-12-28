@@ -178,3 +178,38 @@ def test_integration_inspect_producer_metadata_rv64gc_and_rv64gcv() -> None:
         res_text = _run_rvkit(["inspect", target])
         assert res_text.returncode == 0
         assert "Producer (.comment):" in res_text.stdout
+
+
+def test_integration_validate_rv64gcv_and_bitmanip_profiles() -> None:
+    # rv64gcv.elf passes rv64gcv
+    res_pass = _run_rvkit(
+        ["validate", str(FIXTURES / "rv64gcv.elf"), "--profile", "rv64gcv", "--format", "json"]
+    )
+    assert res_pass.returncode == 0
+    payload_pass = json.loads(res_pass.stdout)
+    _assert_envelope(payload_pass, "validate", "success")
+    assert payload_pass["data"]["result"] == "pass"
+
+    # rv64gc.elf fails rv64gcv cleanly (missing 'v')
+    res_fail_v = _run_rvkit(
+        ["validate", str(FIXTURES / "rv64gc.elf"), "--profile", "rv64gcv", "--format", "json"]
+    )
+    assert res_fail_v.returncode == 1
+    payload_fail_v = json.loads(res_fail_v.stdout)
+    _assert_envelope(payload_fail_v, "validate", "validation_failed")
+    by_id_v = {c["id"]: c for c in payload_fail_v["data"]["checks"]}
+    assert by_id_v["ext.required.v"]["status"] == "fail"
+    assert by_id_v["ext.required.v"]["evidence"]
+
+    # rv64gc.elf fails rv64gc_zba_zbb cleanly (missing 'zba' and 'zbb')
+    res_fail_b = _run_rvkit(
+        ["validate", str(FIXTURES / "rv64gc.elf"), "--profile", "rv64gc_zba_zbb", "--format", "json"]
+    )
+    assert res_fail_b.returncode == 1
+    payload_fail_b = json.loads(res_fail_b.stdout)
+    _assert_envelope(payload_fail_b, "validate", "validation_failed")
+    by_id_b = {c["id"]: c for c in payload_fail_b["data"]["checks"]}
+    assert by_id_b["ext.required.zba"]["status"] == "fail"
+    assert by_id_b["ext.required.zbb"]["status"] == "fail"
+    assert by_id_b["ext.required.zba"]["evidence"]
+    assert by_id_b["ext.required.zbb"]["evidence"]

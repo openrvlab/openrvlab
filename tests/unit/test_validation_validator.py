@@ -67,3 +67,29 @@ def test_validate_missing_tools_returns_error() -> None:
     env = validate_elf(FIXTURES / "rv64gc.elf", "rv64gc", search_path="")
     assert env["status"] == STATUS_ERROR
     assert any(d["code"] == "tool_not_found" for d in env["diagnostics"])
+
+
+def test_validate_rv64gcv_against_matching_profile() -> None:
+    env = validate_elf(FIXTURES / "rv64gcv.elf", "rv64gcv")
+    assert env["status"] == STATUS_SUCCESS
+    assert env["data"]["result"] == "pass"
+    assert env["data"]["summary"]["fail"] == 0
+    by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
+    assert by_id["ext.required.v"] == "pass"
+
+
+def test_validate_rv64gc_against_rv64gcv_fails() -> None:
+    env = validate_elf(FIXTURES / "rv64gc.elf", "rv64gcv")
+    assert env["status"] == STATUS_VALIDATION_FAILED
+    assert env["data"]["result"] == "fail"
+    by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
+    assert by_id["ext.required.v"] == "fail"
+
+
+def test_validate_rv64gc_against_rv64gc_zba_zbb_fails() -> None:
+    env = validate_elf(FIXTURES / "rv64gc.elf", "rv64gc_zba_zbb")
+    assert env["status"] == STATUS_VALIDATION_FAILED
+    assert env["data"]["result"] == "fail"
+    by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
+    assert by_id["ext.required.zba"] == "fail"
+    assert by_id["ext.required.zbb"] == "fail"
