@@ -13,7 +13,7 @@ REPORTS_DIR="${REPO_ROOT}/validation-reports"
 PUBLISHED_DIR="${REPO_ROOT}/docs/hardware/reports"
 OUTPUT_DIR=""
 OUTPUT_DIR_EXPLICIT=0
-LABEL="host"
+LABEL=""
 EXEC_MODE="unspecified"
 IF_EXISTS=""
 FIXTURE="${REPO_ROOT}/tests/fixtures/rv64gc.elf"
@@ -43,7 +43,8 @@ Options:
   --output-dir DIR      Explicit folder for this run instead of auto-naming
                         inside --reports-dir
   --label NAME          Short label for this environment (e.g. orange-pi-rv2,
-                        qemu-riscv64-virt, host; default: host)
+                        qemu-riscv64-virt; default: auto-detected machine model
+                        from device-tree/DMI, falling back to uname -m)
   --mode MODE           Execution mode label: host | emulated | native | unspecified
                         (default: unspecified)
   --if-exists POLICY    What to do if the target directory already exists and
@@ -65,7 +66,66 @@ EOF
 }
 
 sanitize_name() {
-  printf '%s' "$1" | tr -cs 'a-zA-Z0-9._-' '-' | sed 's/^-*//; s/-*$//'
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9._-' '-' | sed 's/^-*//; s/-*$//'
+}
+
+is_placeholder_model() {
+  local val
+  val="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  case "${val}" in
+    ""|"default string"|"to be filled by o.e.m."|"system product name"|"system manufacturer"|"none"|"unknown"|"not specified"|"n/a"|"invalid"|"0")
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+detect_machine_label() {
+  local arch_fallback="$1"
+  local candidate=""
+
+  # 1. Device tree board model (common on RISC-V/ARM SBCs and QEMU virt).
+  if [[ -r /proc/device-tree/model ]]; then
+    candidate="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null | head -n 1 | tr -d '\r' || true)"
+    if ! is_placeholder_model "${candidate}"; then
+      printf '%s' "${candidate}"
+      return 0
+    fi
+  fi
+
+  # 2. DMI vendor + product name (common on x86/ARM/server/VM Linux hosts).
+  local vendor="" product=""
+  if [[ -r /sys/class/dmi/id/sys_vendor ]]; then
+    vendor="$(head -n 1 /sys/class/dmi/id/sys_vendor 2>/dev/null | tr -d '\r' || true)"
+  fi
+  if [[ -r /sys/class/dmi/id/product_name ]]; then
+    product="$(head -n 1 /sys/class/dmi/id/product_name 2>/dev/null | tr -d '\r' || true)"
+  fi
+  if is_placeholder_model "${vendor}"; then
+    vendor=""
+  fi
+  if is_placeholder_model "${product}"; then
+    product=""
+  fi
+  if [[ -n "${product}" ]]; then
+    local v_low p_low
+    v_low="$(printf '%s' "${vendor}" | tr '[:upper:]' '[:lower:]')"
+    p_low="$(printf '%s' "${product}" | tr '[:upper:]' '[:lower:]')"
+    if [[ -n "${vendor}" && "${p_low}" != "${v_low}"* ]]; then
+      candidate="${vendor} ${product}"
+    else
+      candidate="${product}"
+    fi
+    printf '%s' "${candidate}"
+    return 0
+  fi
+
+  # 3. Fallback to machine architecture (never leaks hostname).
+  if [[ -n "${arch_fallback}" ]]; then
+    printf '%s' "${arch_fallback}"
+  else
+    printf 'unknown-machine'
+  fi
 }
 
 rebuild_index() {
@@ -240,9 +300,15 @@ fi
 TIMESTAMP_UTC="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 TIMESTAMP_SLUG="$(date -u '+%Y-%m-%d_%H%M%SZ')"
 ARCH="$(uname -m 2>/dev/null || echo 'unknown')"
+if [[ -z "${LABEL}" ]]; then
+  LABEL="$(detect_machine_label "${ARCH}")"
+fi
 SAFE_LABEL="$(sanitize_name "${LABEL}")"
 if [[ -z "${SAFE_LABEL}" ]]; then
-  SAFE_LABEL="host"
+  SAFE_LABEL="$(sanitize_name "${ARCH}")"
+fi
+if [[ -z "${SAFE_LABEL}" ]]; then
+  SAFE_LABEL="unknown-machine"
 fi
 SAFE_ARCH="$(sanitize_name "${ARCH}")"
 if [[ -z "${SAFE_ARCH}" ]]; then

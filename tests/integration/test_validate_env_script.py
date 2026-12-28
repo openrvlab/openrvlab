@@ -236,3 +236,34 @@ def test_validate_env_script_auto_pr_falls_back_when_gh_unauthenticated(tmp_path
     assert "Next steps to submit a PR:" in res.stdout
     staged = list((published_dir / "test-board").glob("*/validation-report.md"))
     assert len(staged) == 1
+
+
+def test_validate_env_script_auto_detects_machine_label(tmp_path: Path) -> None:
+    reports_dir = tmp_path / "reports"
+    published_dir = tmp_path / "published"
+    res = subprocess.run(
+        [
+            str(SCRIPT),
+            "--skip-pytest",
+            "--reports-dir",
+            str(reports_dir),
+            "--published-dir",
+            str(published_dir),
+            "--no-prompt",
+        ],
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert res.returncode == 0, f"stderr={res.stderr}\nstdout={res.stdout}"
+    meta_files = list(reports_dir.glob("*/meta.env"))
+    assert len(meta_files) == 1
+    meta = dict(
+        line.split("=", 1)
+        for line in meta_files[0].read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    )
+    assert meta["label"]
+    assert meta["label"] != "host"
+    assert meta["label"] == meta["label"].lower()

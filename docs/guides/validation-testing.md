@@ -51,7 +51,7 @@ Anyone with a Linux host, a QEMU `riscv64` environment, or a physical RISC-V boa
 
    Optional flags:
    - `--reports-dir DIR` — root directory holding all runs and `INDEX.md` (default: `./validation-reports`).
-   - `--label NAME` — short label for the machine/board (e.g., `orange-pi-rv2`, `qemu-riscv64-virt`, `host`; default: `host`).
+   - `--label NAME` — short label for the machine/board (e.g., `orange-pi-rv2`, `qemu-riscv64-virt`; defaults to the auto-detected hardware model from `/proc/device-tree/model` or DMI vendor/product name, falling back to `uname -m` without leaking hostnames).
    - `--mode MODE` — explicit execution label: `host`, `emulated`, `native`, or `unspecified` (default: `unspecified`).
    - `--output-dir DIR` — write directly into a specific directory instead of auto-naming inside `--reports-dir`.
    - `--if-exists POLICY` — behavior when the target directory already exists and is non-empty:
