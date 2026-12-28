@@ -121,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     # compare
     compare_p = subparsers.add_parser(
         "compare",
-        help="Deterministically diff two saved `rvkit inspect` or `rvkit isa` JSON reports.",
+        help="Deterministically diff two saved `inspect`, `isa`, or `bench` JSON reports.",
     )
     compare_p.add_argument("baseline", help="Path to the baseline JSON report.")
     compare_p.add_argument("candidate", help="Path to the candidate JSON report.")

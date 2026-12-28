@@ -135,3 +135,41 @@ def test_format_text_bench_native_and_emulated() -> None:
     assert "Timing Summary (ms):" in out
     assert "median: 2.0" in out
     assert "Caveats:" in out
+
+
+def test_format_text_compare_bench_shows_deltas_and_warnings(tmp_path: Path) -> None:
+    from openrv.compare.engine import compare_reports
+
+    base = {
+        "schema_version": "1.0",
+        "openrv_version": "0.2.0",
+        "command": "bench",
+        "input": {"path": "./w"},
+        "status": "success",
+        "data": {
+            "environment": {"os": "Linux", "kernel": "7.0", "arch": "riscv64", "cpu_model": "Board", "runner": None, "execution_mode": "native"},
+            "config": {"warmup": 1, "runs": 3},
+            "stats": {"min_ms": 9.0, "median_ms": 10.0, "mean_ms": 10.0, "max_ms": 11.0, "stdev_ms": 1.0},
+            "all_runs_succeeded": True,
+        },
+        "diagnostics": [],
+    }
+    cand = {
+        **base,
+        "data": {
+            "environment": {"os": "Linux", "kernel": "7.0", "arch": "x86_64", "cpu_model": "Host", "runner": "qemu-riscv64", "execution_mode": "emulated"},
+            "config": {"warmup": 1, "runs": 3},
+            "stats": {"min_ms": 18.0, "median_ms": 20.0, "mean_ms": 20.0, "max_ms": 22.0, "stdev_ms": 2.0},
+            "all_runs_succeeded": True,
+        },
+    }
+    p1 = tmp_path / "b1.json"
+    p2 = tmp_path / "b2.json"
+    p1.write_text(format_json(base), encoding="utf-8")
+    p2.write_text(format_json(cand), encoding="utf-8")
+    out = format_text(compare_reports(p1, p2))
+    assert "Timing Deltas (ms):" in out
+    assert "+10.0 ms, +100.0%" in out
+    assert "Environment Differences (WARNING):" in out
+    assert "execution_mode: native -> emulated" in out
+    assert "execution_mode_mismatch" in out

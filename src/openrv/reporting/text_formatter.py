@@ -382,6 +382,36 @@ def format_compare_text(envelope: dict[str, Any]) -> str:
                 lines.append(f"  Added RVV:     {', '.join(vec_o['added_mnemonics'])}")
             if vec_o.get("removed_mnemonics"):
                 lines.append(f"  Removed RVV:   {', '.join(vec_o['removed_mnemonics'])}")
+    elif report_cmd == "bench":
+        lines.extend(["", "Timing Deltas (ms):"])
+        for key, entry in (diff.get("timing_deltas") or {}).items():
+            b = _fmt(entry.get("baseline"))
+            c = _fmt(entry.get("candidate"))
+            d = entry.get("delta")
+            pct = entry.get("percent_change")
+            if d is None:
+                lines.append(f"  {key:<10} {b} -> {c}")
+            else:
+                sign = "+" if d > 0 else ""
+                pct_str = f", {'+' if pct > 0 else ''}{pct}%" if pct is not None else ""
+                lines.append(f"  {key:<10} {b} -> {c} ({sign}{d} ms{pct_str})")
+
+        env_changes = diff.get("environment_changes") or []
+        if env_changes:
+            lines.extend(["", "Environment Differences (WARNING):"])
+            for item in env_changes:
+                lines.append(
+                    f"  {item['field']}: {_fmt(item['baseline'])} -> {_fmt(item['candidate'])}"
+                )
+
+        run_meta = diff.get("run_metadata") or {}
+        if any(entry.get("changed") for entry in run_meta.values()):
+            lines.extend(["", "Run Metadata Differences:"])
+            for key, entry in run_meta.items():
+                if entry.get("changed"):
+                    lines.append(
+                        f"  {key}: {_fmt(entry.get('baseline'))} -> {_fmt(entry.get('candidate'))}"
+                    )
 
     disclaimer = data.get("disclaimer")
     if disclaimer:
