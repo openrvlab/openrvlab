@@ -167,8 +167,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             if not args.file or not args.profile:
                 try:
-                    validate_p.error(
-                        "the following arguments are required unless --list-profiles is set: file, --profile"
+                    parser.error(
+                        "the following arguments are required for 'validate' unless --list-profiles is set: file, --profile"
                     )
                 except SystemExit as exc:
                     return exc.code if isinstance(exc.code, int) else EXIT_ERROR
