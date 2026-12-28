@@ -4,6 +4,17 @@ All notable changes to OpenRV Lab are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-28
+
+### Added
+- Welcoming **"We'd love your help!"** contributor section in `README.md` and step-by-step [docs/guides/validation-testing.md](docs/guides/validation-testing.md) (#21).
+- Structured gitignored `validation-reports/` hub in `scripts/validate_env.sh` with `INDEX.md`, `--list-reports`, `--reports-dir`, `--published-dir`, `--mode`, safe collision handling (`--if-exists {error,suffix,overwrite}`), and optional **draft PR** creation via `gh` when no published report exists under `docs/hardware/reports/<label>/` (#21).
+- Privacy-safe automatic machine-model detection for `--label` in `scripts/validate_env.sh` using `/proc/device-tree/model`, DMI vendor/product name (skipping OEM placeholders), or `uname -m` fallback (#24 / Closes #25).
+
+### Changed
+- `scripts/validate_env.sh` refuses to overwrite an existing non-empty explicit `--output-dir` by default (exit `2`; pass `--if-exists suffix` or `--if-exists overwrite`).
+- Refreshed `README.md` feature summaries for `inspect`, `isa`, and `compare`.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

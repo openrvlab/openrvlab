@@ -1,6 +1,6 @@
 # Installation Guide
 
-OpenRV Lab 0.3.0 requires Python 3.10 or newer and has **zero third-party runtime Python dependencies** (standard library only). To inspect and disassemble RISC-V ELF binaries, at least one external binary-analysis backend must be installed on `PATH`.
+OpenRV Lab 0.3.1 requires Python 3.10 or newer and has **zero third-party runtime Python dependencies** (standard library only). To inspect and disassemble RISC-V ELF binaries, at least one external binary-analysis backend must be installed on `PATH`.
 
 ## 1. Python setup
 
@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 Verify installation:
 
 ```bash
-rvkit --version   # prints: 0.3.0
+rvkit --version   # prints: 0.3.1
 rvkit --help
 ```
 
