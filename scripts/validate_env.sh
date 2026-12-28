@@ -157,6 +157,8 @@ fi
 REPORT_PATH="${OUTPUT_DIR}/validation-report.md"
 OVERALL_FAIL=0
 
+SMOKE_ROWS=""
+
 run_smoke() {
   local label="$1"
   local out_file="$2"
@@ -168,7 +170,7 @@ run_smoke() {
     rc=$?
     OVERALL_FAIL=1
   fi
-  printf "| \`%s\` | \`%s\` | \`%s\` |\n" "${label}" "${rc}" "$(basename "${out_file}")"
+  SMOKE_ROWS+="$(printf "| \`%s\` | \`%s\` | \`%s\` |" "${label}" "${rc}" "$(basename "${out_file}")")"$'\n'
 }
 
 PYTEST_STATUS="skipped"
@@ -190,10 +192,10 @@ if [[ "${SKIP_PYTEST}" -eq 0 ]]; then
   fi
 fi
 
-INSPECT_ROW="$(run_smoke "rvkit inspect" "${OUTPUT_DIR}/inspect.json" inspect "${FIXTURE}" --format json)"
-ISA_ROW="$(run_smoke "rvkit isa" "${OUTPUT_DIR}/isa.json" isa "${FIXTURE}" --format json)"
-VALIDATE_ROW="$(run_smoke "rvkit validate --profile ${PROFILE}" "${OUTPUT_DIR}/validate.json" validate "${FIXTURE}" --profile "${PROFILE}" --format json)"
-BENCH_ROW="$(run_smoke "rvkit bench" "${OUTPUT_DIR}/bench.json" bench "${BENCH_CMD}" --warmup 1 --runs 3 --format json)"
+run_smoke "rvkit inspect" "${OUTPUT_DIR}/inspect.json" inspect "${FIXTURE}" --format json
+run_smoke "rvkit isa" "${OUTPUT_DIR}/isa.json" isa "${FIXTURE}" --format json
+run_smoke "rvkit validate --profile ${PROFILE}" "${OUTPUT_DIR}/validate.json" validate "${FIXTURE}" --profile "${PROFILE}" --format json
+run_smoke "rvkit bench" "${OUTPUT_DIR}/bench.json" bench "${BENCH_CMD}" --warmup 1 --runs 3 --format json
 
 {
   cat <<EOF
@@ -245,10 +247,7 @@ ${CPU_INFO}
 
 | Command | Exit code | JSON report |
 | --- | --- | --- |
-${INSPECT_ROW}
-${ISA_ROW}
-${VALIDATE_ROW}
-${BENCH_ROW}
+${SMOKE_ROWS}
 
 > Note: Confirm whether this run was executed on native RISC-V hardware, an emulated QEMU guest, or an \`x86_64\` host before publishing results. Do not treat static or emulated checks as proof of physical silicon behavior.
 EOF
