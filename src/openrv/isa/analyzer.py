@@ -71,6 +71,7 @@ def analyze_isa(
         "unaligned_access": None,
         "arch_raw": None,
         "parsed_arch": None,
+        "vector_attributes": None,
     }
 
     if readelf is None:
@@ -140,6 +141,7 @@ def analyze_isa(
         "inferred_extension_hints": None,
         "inferred_extension_names": None,
         "unclassified_mnemonics": None,
+        "vector_summary": None,
     }
 
     if objdump is None:
@@ -183,12 +185,52 @@ def analyze_isa(
                 )
         else:
             detail = dis_res.error or dis_res.stderr.strip() or f"exit code {dis_res.returncode}"
+            hint = "Ensure an objdump build with RISC-V target support is installed."
+            if any(tok in detail.lower() for tok in ("arch", "extension", "unknown", "unrecognized")):
+                hint = (
+                    "Ensure a newer binutils/LLVM build with RVV 1.0 support is installed "
+                    "(GNU objdump may require `-M max` for newer extensions)."
+                )
             diagnostics.append(
                 Diagnostic(
                     level="warning",
                     code="disassembly_unavailable",
                     message=f"'{objdump.name} -d' failed: {detail}",
-                    hint="Ensure an objdump build with RISC-V target support is installed.",
+                    hint=hint,
+                )
+            )
+
+    declared_vec = declared.get("vector_attributes") or {}
+    declared_has_rvv = bool(declared_vec.get("declared_vector_present"))
+    observed_vec = observed.get("vector_summary") or {}
+    observed_vec_count = int(observed_vec.get("total_vector_instructions") or 0)
+    decode_anomalies = int(observed.get("decode_anomaly_count") or 0)
+
+    if declared_has_rvv and observed.get("available"):
+        if decode_anomalies > 0:
+            diagnostics.append(
+                Diagnostic(
+                    level="warning",
+                    code="rvv_disassembly_decode_anomalies",
+                    message=(
+                        f"RVV extension metadata is declared in ELF attributes, and disassembly "
+                        f"encountered {decode_anomalies} undecoded entries."
+                    ),
+                    hint=(
+                        "If vector instructions failed to decode, retry with a newer GNU binutils "
+                        "(e.g. `objdump -d -M max`) or LLVM build with RVV 1.0 support."
+                    ),
+                )
+            )
+        elif observed_vec_count == 0:
+            diagnostics.append(
+                Diagnostic(
+                    level="info",
+                    code="rvv_declared_not_observed",
+                    message=(
+                        "RVV extensions are declared in ELF attributes, but no vector instructions "
+                        "were observed in static disassembly."
+                    ),
                 )
             )
 

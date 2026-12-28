@@ -55,3 +55,93 @@ def test_analyze_isa_non_elf(tmp_path: Path) -> None:
     env = analyze_isa(txt)
     assert env["status"] == STATUS_ERROR
     assert env["diagnostics"][0]["code"] == "not_an_elf"
+
+
+def test_analyze_isa_rv64gcv_separates_declared_and_observed() -> None:
+    env = analyze_isa(FIXTURES / "rv64gcv.elf")
+    assert env["status"] == STATUS_SUCCESS
+    declared = env["data"]["declared_attributes"]
+    observed = env["data"]["observed_disassembly"]
+
+    assert declared["vector_attributes"]["declared_vector_present"] is True
+    assert declared["vector_attributes"]["has_v_extension"] is True
+    assert declared["vector_attributes"]["min_vlen_bits"] == 128
+
+    assert observed["vector_summary"]["total_vector_instructions"] == 5
+    assert observed["vector_summary"]["by_class"] == {
+        "config": 1,
+        "integer_arith": 1,
+        "load_store": 3,
+    }
+    assert "V" in observed["inferred_extension_names"]
+    assert "supported_isa" not in env["data"]
+
+
+def test_analyze_isa_rvv_decode_anomaly_emits_diagnostic(monkeypatch) -> None:
+    from openrv.core.models import BackendTool
+    from openrv.core.runner import CommandResult
+
+    fake_readelf = BackendTool(role="readelf", name="readelf", path="/bin/readelf", flavor="gnu", version="2.46")
+    fake_objdump = BackendTool(role="objdump", name="objdump", path="/bin/objdump", flavor="gnu", version="2.46")
+
+    def fake_discover(role, search_path=None):
+        return fake_readelf if role == "readelf" else fake_objdump
+
+    def fake_run(args, timeout=30.0):
+        if "-A" in args:
+            return CommandResult(
+                command=list(args),
+                returncode=0,
+                stdout='Tag_RISCV_arch: "rv64i2p1_v1p0_zve64d1p0_zvl128b1p0"\n',
+                stderr="",
+            )
+        return CommandResult(
+            command=list(args),
+            returncode=0,
+            stdout="   1000:\t0d06f757            \t.word\t0x0d06f757\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr("openrv.isa.analyzer.discover_tool", fake_discover)
+    monkeypatch.setattr("openrv.isa.analyzer.run_tool", fake_run)
+
+    env = analyze_isa(FIXTURES / "rv64gcv.elf")
+    assert env["status"] == STATUS_SUCCESS
+    codes = {d["code"] for d in env["diagnostics"]}
+    assert "rvv_disassembly_decode_anomalies" in codes
+    diag = next(d for d in env["diagnostics"] if d["code"] == "rvv_disassembly_decode_anomalies")
+    assert "-M max" in diag["hint"]
+
+
+def test_analyze_isa_rvv_declared_not_observed_emits_info(monkeypatch) -> None:
+    from openrv.core.models import BackendTool
+    from openrv.core.runner import CommandResult
+
+    fake_readelf = BackendTool(role="readelf", name="readelf", path="/bin/readelf", flavor="gnu", version="2.46")
+    fake_objdump = BackendTool(role="objdump", name="objdump", path="/bin/objdump", flavor="gnu", version="2.46")
+
+    def fake_discover(role, search_path=None):
+        return fake_readelf if role == "readelf" else fake_objdump
+
+    def fake_run(args, timeout=30.0):
+        if "-A" in args:
+            return CommandResult(
+                command=list(args),
+                returncode=0,
+                stdout='Tag_RISCV_arch: "rv64i2p1_v1p0_zve64d1p0_zvl128b1p0"\n',
+                stderr="",
+            )
+        return CommandResult(
+            command=list(args),
+            returncode=0,
+            stdout="   1000:\t8082                \tret\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr("openrv.isa.analyzer.discover_tool", fake_discover)
+    monkeypatch.setattr("openrv.isa.analyzer.run_tool", fake_run)
+
+    env = analyze_isa(FIXTURES / "rv64gcv.elf")
+    assert env["status"] == STATUS_SUCCESS
+    codes = {d["code"] for d in env["diagnostics"]}
+    assert "rvv_declared_not_observed" in codes
