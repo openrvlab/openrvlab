@@ -104,3 +104,34 @@ def test_format_text_compare_isa_and_inspect(tmp_path: Path) -> None:
     assert "B. Observed Disassembly Diff" in out_isa
     assert "RVV insns:     0 -> 5 (+5)" in out_isa
     assert "vsetvli" in out_isa
+
+
+def test_format_text_bench_native_and_emulated() -> None:
+    env = {
+        "schema_version": "1.0",
+        "openrv_version": "0.2.0",
+        "command": "bench",
+        "input": {"path": "./workload"},
+        "status": "success",
+        "data": {
+            "environment": {
+                "os": "Linux",
+                "kernel": "7.0",
+                "arch": "x86_64",
+                "cpu_model": "Test CPU",
+                "runner": "qemu-riscv64",
+                "runner_version": "qemu-riscv64 version 10.2.1",
+                "execution_mode": "emulated",
+            },
+            "config": {"warmup": 1, "runs": 3, "timeout_seconds": 30.0},
+            "stats": {"min_ms": 1.0, "median_ms": 2.0, "mean_ms": 2.0, "max_ms": 3.0, "stdev_ms": 1.0},
+            "all_runs_succeeded": True,
+            "caveats": ["Executed under an emulator."],
+        },
+        "diagnostics": [],
+    }
+    out = format_text(env)
+    assert "Execution mode: emulated" in out
+    assert "Timing Summary (ms):" in out
+    assert "median: 2.0" in out
+    assert "Caveats:" in out

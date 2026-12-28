@@ -391,6 +391,61 @@ def format_compare_text(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_bench_text(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data", {})
+    lines = [
+        f"OpenRV Lab {envelope.get('openrv_version')} — bench",
+        f"Target: {envelope.get('input', {}).get('path')}",
+        f"Status: {envelope.get('status')}",
+    ]
+
+    if envelope.get("status") == "error" and "stats" not in data:
+        lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+        return "\n".join(lines)
+
+    env = data.get("environment") or {}
+    cfg = data.get("config") or {}
+    stats = data.get("stats") or {}
+
+    lines.extend(
+        [
+            "",
+            "Environment:",
+            f"  Execution mode: {_fmt(env.get('execution_mode'))}",
+            f"  Host:           {_fmt(env.get('os'))} {_fmt(env.get('kernel'))} ({_fmt(env.get('arch'))})",
+            f"  CPU model:      {_fmt(env.get('cpu_model'))}",
+            f"  Runner:         {_fmt(env.get('runner') or 'direct (native)')}",
+        ]
+    )
+    if env.get("runner_version"):
+        lines.append(f"  Runner version: {env['runner_version']}")
+
+    lines.extend(
+        [
+            "",
+            f"Config: warmup={_fmt(cfg.get('warmup'))}, runs={_fmt(cfg.get('runs'))}, "
+            f"timeout={_fmt(cfg.get('timeout_seconds'))}s",
+            "",
+            "Timing Summary (ms):",
+            f"  min:    {_fmt(stats.get('min_ms'))}",
+            f"  median: {_fmt(stats.get('median_ms'))}",
+            f"  mean:   {_fmt(stats.get('mean_ms'))}",
+            f"  max:    {_fmt(stats.get('max_ms'))}",
+            f"  stdev:  {_fmt(stats.get('stdev_ms'))}",
+            f"  All runs succeeded: {data.get('all_runs_succeeded')}",
+        ]
+    )
+
+    caveats = data.get("caveats") or []
+    if caveats:
+        lines.extend(["", "Caveats:"])
+        for caveat in caveats:
+            lines.append(f"  - {caveat}")
+
+    lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+    return "\n".join(lines)
+
+
 def format_text(envelope: dict[str, Any]) -> str:
     """Dispatch terminal formatting based on envelope command name."""
     command = envelope.get("command")
@@ -402,6 +457,8 @@ def format_text(envelope: dict[str, Any]) -> str:
         return format_validate_text(envelope)
     if command == "compare":
         return format_compare_text(envelope)
+    if command == "bench":
+        return format_bench_text(envelope)
     lines = [
         f"OpenRV Lab {envelope.get('openrv_version')} — {command}",
         f"File: {envelope.get('input', {}).get('path')}",
