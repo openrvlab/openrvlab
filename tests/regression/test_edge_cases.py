@@ -79,3 +79,17 @@ def test_regression_gnu_version_does_not_pick_gpl_line() -> None:
         "This program has absolutely no warranty.\n"
     )
     assert parse_version_output(raw) == "GNU objdump (GNU Binutils for Ubuntu) 2.46"
+
+
+def test_regression_gnu_and_llvm_rv64gcv_parity() -> None:
+    """GNU and LLVM outputs for rv64gcv.elf must agree on vector metadata and classes."""
+    from pathlib import Path
+
+    outputs = Path(__file__).resolve().parent.parent / "fixtures" / "outputs"
+    gnu_attr = parse_readelf_arch_attributes((outputs / "gnu_readelf_A_rv64gcv.txt").read_text(encoding="utf-8"))
+    llvm_attr = parse_readelf_arch_attributes((outputs / "llvm_readelf_A_rv64gcv.txt").read_text(encoding="utf-8"))
+    assert gnu_attr["vector_attributes"] == llvm_attr["vector_attributes"]
+
+    gnu_dis = parse_disassembly((outputs / "gnu_objdump_d_rv64gcv.txt").read_text(encoding="utf-8"))
+    llvm_dis = parse_disassembly((outputs / "llvm_objdump_d_rv64gcv.txt").read_text(encoding="utf-8"))
+    assert gnu_dis["vector_summary"] == llvm_dis["vector_summary"]

@@ -139,3 +139,23 @@ def test_integration_llvm_backend_when_isolated_on_path(tmp_path: Path) -> None:
     assert payload["data"]["backend"]["objdump"]["flavor"] == "llvm"
     assert payload["data"]["declared_attributes"]["parsed_arch"]["base_isa"] == "rv64i"
     assert payload["data"]["observed_disassembly"]["total_decoded_instructions"] > 0
+
+
+def test_integration_isa_rv64gcv_text_and_json() -> None:
+    rv64gcv = str(FIXTURES / "rv64gcv.elf")
+    res_json = _run_rvkit(["isa", rv64gcv, "--format", "json"])
+    assert res_json.returncode == 0
+    payload = json.loads(res_json.stdout)
+    _assert_envelope(payload, "isa", "success")
+    vec_attr = payload["data"]["declared_attributes"]["vector_attributes"]
+    vec_obs = payload["data"]["observed_disassembly"]["vector_summary"]
+    assert vec_attr["has_v_extension"] is True
+    assert vec_attr["min_vlen_bits"] == 128
+    assert vec_obs["total_vector_instructions"] == 5
+    assert "V" in payload["data"]["observed_disassembly"]["inferred_extension_names"]
+
+    res_text = _run_rvkit(["isa", rv64gcv])
+    assert res_text.returncode == 0
+    assert "RVV declared:" in res_text.stdout
+    assert "RVV observed:" in res_text.stdout
+    assert "vsetvli:1" in res_text.stdout
