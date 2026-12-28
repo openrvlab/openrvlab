@@ -1,0 +1,44 @@
+name: Feature request
+description: Propose a new capability or enhancement for OpenRV Lab / rvkit.
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What engineering problem does this solve? Who needs it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the CLI, API, profile, or documentation behavior you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - "rvkit inspect (ELF analysis)"
+        - "rvkit isa (attributes / disassembly)"
+        - "rvkit validate (profiles / rules)"
+        - "JSON schema / reporting"
+        - "CI / testing / packaging"
+        - "Documentation"
+        - "Other"
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know this feature is done and tested?
+      placeholder: |
+        - [ ] Behavior implemented
+        - [ ] Unit/integration tests added
+        - [ ] CLI/JSON docs updated
+    validations:
+      required: false

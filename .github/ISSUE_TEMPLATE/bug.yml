@@ -1,0 +1,41 @@
+name: Bug report
+description: Report incorrect output, crashes, parsing issues, or unexpected exit codes.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact `rvkit` command(s) and minimal inputs (do not attach sensitive or untrusted binaries without noting it).
+      placeholder: |
+        1. Run `rvkit inspect ...`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command output & exit code
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      placeholder: |
+        - OpenRV Lab / rvkit version:
+        - OS & architecture:
+        - Python version:
+        - readelf / objdump / LLVM version(s):
+        - Execution mode: host / emulated (QEMU) / physical hardware
+    validations:
+      required: true

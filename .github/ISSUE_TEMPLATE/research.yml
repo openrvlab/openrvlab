@@ -1,0 +1,28 @@
+name: Research / experiment
+description: Propose or document an exploratory RISC-V analysis, benchmark, compiler, or hardware study.
+title: "[research]: "
+labels: ["research"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Research question or hypothesis
+      description: What are we investigating and why does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: methodology
+    attributes:
+      label: Methodology & environment
+      description: Specify exact targets, toolchains, flags, workloads, and whether execution is static, emulated (QEMU), or native hardware.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Deliverables & success criteria
+      placeholder: |
+        - [ ] Reproducible script/fixture or notes
+        - [ ] Recorded versions, evidence, and limitations
+    validations:
+      required: false
