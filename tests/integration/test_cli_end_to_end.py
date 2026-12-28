@@ -321,3 +321,38 @@ def test_integration_bench_text_json_and_passthrough(tmp_path: Path) -> None:
     # Missing target returns 2
     res_err = _run_rvkit(["bench", str(tmp_path / "missing.bin"), "--format", "json"])
     assert res_err.returncode == 2
+
+
+def test_integration_compare_bench_reports(tmp_path: Path) -> None:
+    import stat
+
+    script = tmp_path / "w.py"
+    script.write_text(f"#!{sys.executable}\nprint('ok')\n", encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+
+    b1 = tmp_path / "bench_a.json"
+    b2 = tmp_path / "bench_b.json"
+    for out_path in (b1, b2):
+        r = _run_rvkit(["bench", str(script), "--warmup", "0", "--runs", "2", "--format", "json"])
+        assert r.returncode == 0
+        out_path.write_text(r.stdout, encoding="utf-8")
+
+    res_json = _run_rvkit(["compare", str(b1), str(b2), "--format", "json"])
+    assert res_json.returncode == 0
+    payload = json.loads(res_json.stdout)
+    _assert_envelope(payload, "compare", "success")
+    assert payload["data"]["report_command"] == "bench"
+    assert "median_ms" in payload["data"]["diff"]["timing_deltas"]
+
+    res_text = _run_rvkit(["compare", str(b1), str(b2)])
+    assert res_text.returncode == 0
+    assert "Timing Deltas (ms):" in res_text.stdout
+
+    # Mismatch bench vs inspect -> exit 2
+    ins = tmp_path / "ins.json"
+    r_ins = _run_rvkit(["inspect", str(FIXTURES / "rv64gc.elf"), "--format", "json"])
+    assert r_ins.returncode == 0
+    ins.write_text(r_ins.stdout, encoding="utf-8")
+    res_mm = _run_rvkit(["compare", str(b1), str(ins), "--format", "json"])
+    assert res_mm.returncode == 2
+    assert json.loads(res_mm.stdout)["diagnostics"][0]["code"] == "command_mismatch"
