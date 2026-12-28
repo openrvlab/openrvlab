@@ -60,6 +60,11 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
 - `file_size_bytes`: integer
 - `header`: `elf_class`, `endianness`, `os_abi`, `abi_version`, `elf_type`, `machine`, `entry_point`, `flags_raw`, `flags_value`, `flags_decoded`, `abi`, `float_abi`, `rvc_flag`, `rve_flag`, `tso_flag`
 - `size_summary`: `file_size_bytes`, `section_count`, `total_non_nobits_section_bytes`, `alloc_bytes`, `text_bytes`, `rodata_bytes`, `data_bytes`, `bss_bytes`
+- `producer` *(additive)*:
+  - `source`: `"elf_comment_section"`
+  - `present`: boolean | null (`false` when `.comment` is absent/empty; `null` if backend failed to read it)
+  - `raw_strings`: list of deduplicated verbatim `.comment` strings | null
+  - `compilers`: list of `{ "name": "gcc" | "clang", "version": str | null, "raw": str }` | null
 - `sections`: list of section header objects (`index`, `name`, `type`, `address`, `offset`, `size`, `entsize`, `flags`, `link`, `info`, `align`)
 - `segments`: list of program header objects (`type`, `offset`, `virt_addr`, `phys_addr`, `file_size`, `mem_size`, `flags`, `align`)
 - `symbols`: `{ "count": int | null, "entries": list | null }`

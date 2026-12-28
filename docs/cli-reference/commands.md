@@ -33,6 +33,7 @@ rvkit inspect <file.elf> [--format text|json]
 - File size in bytes and section size summary (`.text`, `.rodata`, `.data`, `.bss`, total allocatable).
 - ELF class (`ELF32`/`ELF64`), endianness (`little`/`big`), machine architecture, ELF type, OS/ABI, derived RISC-V ABI (`lp64`, `lp64d`, `ilp32`, etc. from `e_flags`), float ABI, entry point, and raw/decoded `e_flags`.
 - Sections, program headers/segments, symbol count & entries, relocation count & entries (when readable by the backend).
+- Producer/compiler metadata parsed from `.comment` (`readelf -p .comment`), including verbatim `raw_strings` and normalized GCC/Clang entries when present.
 
 **Dependencies:** Requires a `readelf` backend (`riscv64-linux-gnu-readelf`, `llvm-readelf`, or `readelf`).
 
