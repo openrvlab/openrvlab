@@ -1,0 +1,468 @@
+{
+  "schema_version": "1.0",
+  "openrv_version": "0.3.0",
+  "command": "inspect",
+  "input": {
+    "path": "/home/jeevan/project/openrvlab/tests/fixtures/rv64gc.elf"
+  },
+  "status": "success",
+  "data": {
+    "backend": {
+      "readelf": {
+        "role": "readelf",
+        "name": "riscv64-linux-gnu-readelf",
+        "path": "/usr/bin/riscv64-linux-gnu-readelf",
+        "flavor": "gnu",
+        "version": "GNU readelf (GNU Binutils for Ubuntu) 2.46"
+      }
+    },
+    "file_size_bytes": 5664,
+    "header": {
+      "elf_class": "ELF64",
+      "endianness": "little",
+      "os_abi": "UNIX - System V",
+      "abi_version": "0",
+      "elf_type": "EXEC (Executable file)",
+      "machine": "RISC-V",
+      "entry_point": "0x1018c",
+      "flags_raw": "0x5, RVC, double-float ABI",
+      "flags_value": 5,
+      "flags_decoded": [
+        "RVC",
+        "double-float ABI"
+      ],
+      "abi": "lp64d",
+      "float_abi": "double",
+      "rvc_flag": true,
+      "rve_flag": false,
+      "tso_flag": false
+    },
+    "size_summary": {
+      "file_size_bytes": 5664,
+      "section_count": 10,
+      "total_non_nobits_section_bytes": 1050,
+      "alloc_bytes": 130,
+      "text_bytes": 30,
+      "rodata_bytes": 0,
+      "data_bytes": 4,
+      "bss_bytes": 0
+    },
+    "producer": {
+      "source": "elf_comment_section",
+      "present": true,
+      "raw_strings": [
+        "GCC: (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+      ],
+      "compilers": [
+        {
+          "name": "gcc",
+          "version": "15.2.0",
+          "raw": "GCC: (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+        }
+      ]
+    },
+    "sections": [
+      {
+        "index": 0,
+        "name": "",
+        "type": "NULL",
+        "address": 0,
+        "offset": 0,
+        "size": 0,
+        "entsize": 0,
+        "flags": "",
+        "link": 0,
+        "info": 0,
+        "align": 0
+      },
+      {
+        "index": 1,
+        "name": ".note.gnu.build-id",
+        "type": "NOTE",
+        "address": 65880,
+        "offset": 344,
+        "size": 36,
+        "entsize": 0,
+        "flags": "A",
+        "link": 0,
+        "info": 0,
+        "align": 4
+      },
+      {
+        "index": 2,
+        "name": ".text",
+        "type": "PROGBITS",
+        "address": 65916,
+        "offset": 380,
+        "size": 30,
+        "entsize": 0,
+        "flags": "AX",
+        "link": 0,
+        "info": 0,
+        "align": 2
+      },
+      {
+        "index": 3,
+        "name": ".eh_frame",
+        "type": "PROGBITS",
+        "address": 65952,
+        "offset": 416,
+        "size": 60,
+        "entsize": 0,
+        "flags": "A",
+        "link": 0,
+        "info": 0,
+        "align": 8
+      },
+      {
+        "index": 4,
+        "name": ".data",
+        "type": "PROGBITS",
+        "address": 69632,
+        "offset": 4096,
+        "size": 4,
+        "entsize": 0,
+        "flags": "WA",
+        "link": 0,
+        "info": 0,
+        "align": 4
+      },
+      {
+        "index": 5,
+        "name": ".comment",
+        "type": "PROGBITS",
+        "address": 0,
+        "offset": 4100,
+        "size": 38,
+        "entsize": 1,
+        "flags": "MS",
+        "link": 0,
+        "info": 0,
+        "align": 1
+      },
+      {
+        "index": 6,
+        "name": ".riscv.attributes",
+        "type": "RISCV_ATTRIBUTES",
+        "address": 0,
+        "offset": 4138,
+        "size": 116,
+        "entsize": 0,
+        "flags": "",
+        "link": 0,
+        "info": 0,
+        "align": 1
+      },
+      {
+        "index": 7,
+        "name": ".symtab",
+        "type": "SYMTAB",
+        "address": 0,
+        "offset": 4256,
+        "size": 456,
+        "entsize": 24,
+        "flags": "",
+        "link": 8,
+        "info": 9,
+        "align": 8
+      },
+      {
+        "index": 8,
+        "name": ".strtab",
+        "type": "STRTAB",
+        "address": 0,
+        "offset": 4712,
+        "size": 215,
+        "entsize": 0,
+        "flags": "",
+        "link": 0,
+        "info": 0,
+        "align": 1
+      },
+      {
+        "index": 9,
+        "name": ".shstrtab",
+        "type": "STRTAB",
+        "address": 0,
+        "offset": 4927,
+        "size": 95,
+        "entsize": 0,
+        "flags": "",
+        "link": 0,
+        "info": 0,
+        "align": 1
+      }
+    ],
+    "segments": [
+      {
+        "type": "RISCV_ATTRIBUT",
+        "offset": 4138,
+        "virt_addr": 0,
+        "phys_addr": 0,
+        "file_size": 116,
+        "mem_size": 0,
+        "flags": "R",
+        "align": 1
+      },
+      {
+        "type": "LOAD",
+        "offset": 0,
+        "virt_addr": 65536,
+        "phys_addr": 65536,
+        "file_size": 476,
+        "mem_size": 476,
+        "flags": "R E",
+        "align": 4096
+      },
+      {
+        "type": "LOAD",
+        "offset": 4096,
+        "virt_addr": 69632,
+        "phys_addr": 69632,
+        "file_size": 4,
+        "mem_size": 4,
+        "flags": "RW",
+        "align": 4096
+      },
+      {
+        "type": "NOTE",
+        "offset": 344,
+        "virt_addr": 65880,
+        "phys_addr": 65880,
+        "file_size": 36,
+        "mem_size": 36,
+        "flags": "R",
+        "align": 4
+      },
+      {
+        "type": "GNU_STACK",
+        "offset": 0,
+        "virt_addr": 0,
+        "phys_addr": 0,
+        "file_size": 0,
+        "mem_size": 0,
+        "flags": "RW",
+        "align": 16
+      }
+    ],
+    "symbols": {
+      "count": 19,
+      "entries": [
+        {
+          "table": ".symtab",
+          "index": 0,
+          "value": 0,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "UND",
+          "name": ""
+        },
+        {
+          "table": ".symtab",
+          "index": 1,
+          "value": 65880,
+          "size": 0,
+          "type": "SECTION",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "1",
+          "name": ".note.gnu.build-id"
+        },
+        {
+          "table": ".symtab",
+          "index": 2,
+          "value": 65916,
+          "size": 0,
+          "type": "SECTION",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "2",
+          "name": ".text"
+        },
+        {
+          "table": ".symtab",
+          "index": 3,
+          "value": 65952,
+          "size": 0,
+          "type": "SECTION",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "3",
+          "name": ".eh_frame"
+        },
+        {
+          "table": ".symtab",
+          "index": 4,
+          "value": 69632,
+          "size": 0,
+          "type": "SECTION",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": ".data"
+        },
+        {
+          "table": ".symtab",
+          "index": 5,
+          "value": 0,
+          "size": 0,
+          "type": "SECTION",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "5",
+          "name": ".comment"
+        },
+        {
+          "table": ".symtab",
+          "index": 6,
+          "value": 0,
+          "size": 0,
+          "type": "SECTION",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "6",
+          "name": ".riscv.attributes"
+        },
+        {
+          "table": ".symtab",
+          "index": 7,
+          "value": 0,
+          "size": 0,
+          "type": "FILE",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "ABS",
+          "name": "sample.c"
+        },
+        {
+          "table": ".symtab",
+          "index": 8,
+          "value": 65916,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "LOCAL",
+          "visibility": "DEFAULT",
+          "ndx": "2",
+          "name": "$xrv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0"
+        },
+        {
+          "table": ".symtab",
+          "index": 9,
+          "value": 71680,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "ABS",
+          "name": "__global_pointer$"
+        },
+        {
+          "table": ".symtab",
+          "index": 10,
+          "value": 69636,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "__SDATA_BEGIN__"
+        },
+        {
+          "table": ".symtab",
+          "index": 11,
+          "value": 65916,
+          "size": 16,
+          "type": "FUNC",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "2",
+          "name": "add_mul"
+        },
+        {
+          "table": ".symtab",
+          "index": 12,
+          "value": 65932,
+          "size": 14,
+          "type": "FUNC",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "2",
+          "name": "_start"
+        },
+        {
+          "table": ".symtab",
+          "index": 13,
+          "value": 69640,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "__BSS_END__"
+        },
+        {
+          "table": ".symtab",
+          "index": 14,
+          "value": 69636,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "__bss_start"
+        },
+        {
+          "table": ".symtab",
+          "index": 15,
+          "value": 69632,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "__DATA_BEGIN__"
+        },
+        {
+          "table": ".symtab",
+          "index": 16,
+          "value": 69636,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "_edata"
+        },
+        {
+          "table": ".symtab",
+          "index": 17,
+          "value": 69640,
+          "size": 0,
+          "type": "NOTYPE",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "_end"
+        },
+        {
+          "table": ".symtab",
+          "index": 18,
+          "value": 69632,
+          "size": 4,
+          "type": "OBJECT",
+          "bind": "GLOBAL",
+          "visibility": "DEFAULT",
+          "ndx": "4",
+          "name": "shared_value"
+        }
+      ]
+    },
+    "relocations": {
+      "count": 0,
+      "entries": []
+    }
+  },
+  "diagnostics": []
+}
