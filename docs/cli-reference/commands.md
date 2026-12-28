@@ -1,4 +1,4 @@
-# CLI Reference (`rvkit` 0.1.0)
+# CLI Reference (`rvkit` 0.2.0)
 
 All structured commands support `--format text` (default) and `--format json`.
 
@@ -9,7 +9,7 @@ rvkit --help
 rvkit --version
 ```
 
-- `--version` prints `0.1.0` and exits `0`.
+- `--version` prints `0.2.0` and exits `0`.
 - `--help` lists available subcommands, exit codes, and bundled target profiles.
 
 ## Exit codes

@@ -1,12 +1,12 @@
 # OpenRV Lab
 
-**OpenRV Lab 0.1.0 — RISC-V Binary Intelligence**
+**OpenRV Lab 0.2.0 — RISC-V Binary Intelligence**
 
 > Explore. Analyze. Optimize. Validate.
 
 OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF binaries, analyzing declared RISC-V architecture attributes separately from static disassembly observations, and validating artifacts against explicit target profiles.
 
-## Features (v0.1.0)
+## Features (v0.2.0)
 
 - **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, and backend tool/version metadata.
 - **`rvkit isa <file.elf> [--format text|json]`** — Strictly separates:
@@ -76,5 +76,6 @@ Unit tests use captured GNU and LLVM tool outputs so they run even without a RIS
 - [Orange Pi RV2 hardware notes](docs/hardware/orange-pi-rv2.md)
 - [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
 - [Changelog](CHANGELOG.md)
+- [Release notes (0.2.0)](docs/releases/0.2.0/0.2.0.md)
 - [Release notes (0.1.0)](docs/releases/0.1.0/0.1.0.md)
 - [Release plan (0.1.0)](docs/releases/0.1.0/plan.md)

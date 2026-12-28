@@ -4,6 +4,23 @@ All notable changes to OpenRV Lab are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-28
+
+### Added
+- RVV 1.0 support in `rvkit isa` (#7 / Closes #2): parses and normalizes declared `v`, `zve*`, and `zvl*` attributes (`declared_attributes.vector_attributes`), classifies RVV 1.0 instructions in static disassembly (`observed_disassembly.vector_summary`), emits explicit decoding/observation diagnostics (`rvv_disassembly_decode_anomalies` with `-M max` hint, `rvv_declared_not_observed`), and adds controlled `rv64gcv.elf` + GNU/LLVM fixtures.
+- Compiler/producer metadata extraction in `rvkit inspect` (#8 / Closes #3): reads `.comment` via GNU/LLVM `readelf -p .comment`, surfaces verbatim `raw_strings` and normalized GCC/Clang entries additively under `data.producer`, and displays a concise `Producer (.comment):` block in text mode.
+- New built-in target profiles `rv64gcv` and `rv64gc_zba_zbb`, plus [docs/guides/custom-profiles.md](docs/guides/custom-profiles.md) (#9 / Closes #4).
+- `rvkit compare <baseline.json> <candidate.json> [--format text|json]` (#10 / Closes #5): deterministic diffs for saved `inspect` and `isa` v1.0 JSON reports, keeping declared and observed evidence strictly separate with an explicit non-performance disclaimer.
+- Contributor workflow files (`CONTRIBUTING.md`, `SECURITY.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/*.yml`) (#1).
+
+### Fixed
+- Prevented hex-letter mnemonics such as `add` from matching the raw encoding group in `_INSN_LINE_RE` during disassembly parsing (#7).
+- Fixed `RVV insns:` text formatting in `rvkit compare` to read `baseline_total`/`candidate_total` (#10).
+
+### Deferred
+- Physical Orange Pi RV2 hardware validation (#6, marked `blocked` pending board access).
+- `rvkit bench` and LLVM/MLIR/JIT compiler or runtime code.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
