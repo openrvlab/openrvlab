@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "qemu-riscv64-virt",
+  "description": "Emulated QEMU riscv64 `virt` machine baseline profile (RV64GC / lp64d).",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "zicsr", "zifencei"],
+    "disallowed_extensions": [],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Baseline profile aligned with emulated `qemu-system-riscv64 -machine virt -cpu rv64` (validated with QEMU 10.2.1 / DQIB Debian in docs/hardware/qemu-riscv64-validation.md). Emulated compatibility does not guarantee physical hardware execution."
+}

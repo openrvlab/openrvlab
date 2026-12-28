@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "orange-pi-rv2",
+  "description": "Provisional SpacemiT K1/X1-class 64-bit little-endian RISC-V profile (RV64GCV + Zba/Zbb, lp64d); physical Orange Pi RV2 validation pending.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "v", "zicsr", "zifencei", "zba", "zbb"],
+    "disallowed_extensions": [],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional target profile based on SpacemiT K1/X1 class RV64 expectations. Physical validation on Orange Pi RV2 hardware is currently pending (see docs/hardware/orange-pi-rv2.md / Issue #6); confirm actual silicon extensions via /proc/cpuinfo on the board. Passing this profile does not guarantee execution on a physical CPU."
+}
