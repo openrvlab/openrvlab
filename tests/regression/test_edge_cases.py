@@ -93,3 +93,17 @@ def test_regression_gnu_and_llvm_rv64gcv_parity() -> None:
     gnu_dis = parse_disassembly((outputs / "gnu_objdump_d_rv64gcv.txt").read_text(encoding="utf-8"))
     llvm_dis = parse_disassembly((outputs / "llvm_objdump_d_rv64gcv.txt").read_text(encoding="utf-8"))
     assert gnu_dis["vector_summary"] == llvm_dis["vector_summary"]
+
+
+def test_regression_objdump_does_not_swallow_add_mnemonic() -> None:
+    """Hex-letter mnemonic `add` must not be parsed as part of the raw encoding."""
+    sample = (
+        "   1015e:\t953e                \tadd\ta0,a0,a5\n"
+        "   10160: 95be         \tadd\ta1, a1, a5\n"
+    )
+    obs = parse_disassembly(sample)
+    assert obs["total_decoded_instructions"] == 2
+    assert obs["mnemonics"] == [{"mnemonic": "add", "count": 2}]
+    assert obs["compressed_16bit_count"] == 2
+    assert "I" in obs["inferred_extension_names"]
+    assert "C" in obs["inferred_extension_names"]

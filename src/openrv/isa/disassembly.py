@@ -15,11 +15,13 @@ from typing import Any
 # Matches GNU and LLVM objdump instruction lines, e.g.:
 #   10144:\t02b5053b          \tmulw\ta0,a0,a1
 #   10148: 2505         \taddiw\ta0, a0, 0x1
+# Note: only single-space-separated byte pairs or contiguous 4/8-hex-digit words
+# are allowed in group 2 so hex-letter mnemonics such as `add` are never swallowed.
 _INSN_LINE_RE = re.compile(
-    r"^\s*([0-9a-fA-F]+):\s+"
-    r"([0-9a-fA-F]{4}(?:\s+[0-9a-fA-F]{2,4})*|[0-9a-fA-F]{8}|[0-9a-fA-F]{4})\s+"
+    r"^\s*([0-9a-fA-F]+):[ \t]+"
+    r"([0-9a-fA-F]{8}|[0-9a-fA-F]{4}|[0-9a-fA-F]{2}(?: [0-9a-fA-F]{2}){1,3})[ \t]+"
     r"([^\s]+)"
-    r"(?:\s+(.*?))?\s*$"
+    r"(?:[ \t]+(.*?))?\s*$"
 )
 
 _DECODE_FAILURE_TOKENS = frozenset(
