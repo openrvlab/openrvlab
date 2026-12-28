@@ -102,4 +102,5 @@ def test_format_text_compare_isa_and_inspect(tmp_path: Path) -> None:
     out_isa = format_text(compare_reports(p_isa_gc, p_isa_gcv))
     assert "A. Declared Attributes Diff" in out_isa
     assert "B. Observed Disassembly Diff" in out_isa
+    assert "RVV insns:     0 -> 5 (+5)" in out_isa
     assert "vsetvli" in out_isa

@@ -355,7 +355,12 @@ def format_compare_text(envelope: dict[str, Any]) -> str:
             lines.append(f"  Removed hints: {', '.join(h_d['removed'])}")
         vec_o = obs.get("vector_summary_diff") or {}
         if vec_o.get("delta") not in (0, None) or vec_o.get("added_mnemonics") or vec_o.get("removed_mnemonics"):
-            lines.append(f"  RVV insns:     {_fmt_delta(vec_o)}")
+            vec_delta_entry = {
+                "baseline": vec_o.get("baseline_total"),
+                "candidate": vec_o.get("candidate_total"),
+                "delta": vec_o.get("delta"),
+            }
+            lines.append(f"  RVV insns:     {_fmt_delta(vec_delta_entry)}")
             if vec_o.get("added_mnemonics"):
                 lines.append(f"  Added RVV:     {', '.join(vec_o['added_mnemonics'])}")
             if vec_o.get("removed_mnemonics"):
