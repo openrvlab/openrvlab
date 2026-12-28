@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "rv64gc_zba_zbb",
+  "description": "General-purpose 64-bit little-endian RISC-V with Zba and Zbb bit-manipulation extensions (RV64GC_Zba_Zbb / lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "zicsr", "zifencei", "zba", "zbb"],
+    "disallowed_extensions": [],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Passing this profile confirms only that available ELF metadata and static checks did not conflict with RV64GC_Zba_Zbb/lp64d expectations. It does not guarantee execution on a physical CPU."
+}

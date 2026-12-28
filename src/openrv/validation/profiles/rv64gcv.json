@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "rv64gcv",
+  "description": "General-purpose 64-bit little-endian RISC-V with RVV 1.0 vector extension (RV64GCV / lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "v", "zicsr", "zifencei"],
+    "disallowed_extensions": [],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Passing this profile confirms only that available ELF metadata and static checks did not conflict with RV64GCV/lp64d expectations. It does not guarantee execution on a physical CPU."
+}
