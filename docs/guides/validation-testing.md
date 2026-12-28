@@ -25,21 +25,51 @@ Anyone with a Linux host, a QEMU `riscv64` environment, or a physical RISC-V boa
 2. Run the non-destructive validation script:
 
    ```bash
-   ./scripts/validate_env.sh --output-dir ./validation-output
+   ./scripts/validate_env.sh --label orange-pi-rv2 --mode native
+   ```
+
+   By default, every run is automatically placed in its own timestamped subfolder inside `./validation-reports/` (which is gitignored) and registered in `./validation-reports/INDEX.md`:
+
+   ```text
+   validation-reports/
+   ├── INDEX.md
+   └── 2026-12-28_123456Z_orange-pi-rv2_riscv64/
+       ├── validation-report.md
+       ├── meta.env
+       ├── inspect.json
+       ├── isa.json
+       ├── validate.json
+       ├── bench.json
+       └── pytest.txt
+   ```
+
+   List all saved validation runs at any time:
+
+   ```bash
+   ./scripts/validate_env.sh --list-reports
    ```
 
    Optional flags:
+   - `--reports-dir DIR` — root directory holding all runs and `INDEX.md` (default: `./validation-reports`).
+   - `--label NAME` — short label for the machine/board (e.g., `orange-pi-rv2`, `qemu-riscv64-virt`, `host`; default: `host`).
+   - `--mode MODE` — explicit execution label: `host`, `emulated`, `native`, or `unspecified` (default: `unspecified`).
+   - `--output-dir DIR` — write directly into a specific directory instead of auto-naming inside `--reports-dir`.
+   - `--if-exists POLICY` — behavior when the target directory already exists and is non-empty:
+     - `suffix` *(default for auto-named runs)* — appends `-2`, `-3`, ... so previous runs are preserved.
+     - `error` *(default for explicit `--output-dir`)* — exits `2` without overwriting existing files.
+     - `overwrite` — replaces the previous report files inside that folder.
    - `--fixture PATH` — test a different ELF binary (default: `tests/fixtures/rv64gc.elf`).
    - `--profile NAME` — validate against a built-in profile or custom JSON file (default: `rv64gc`). List built-ins with `rvkit validate --list-profiles`.
    - `--bench-cmd PATH` — safe native executable for the `rvkit bench` smoke check (default: `/bin/true`).
    - `--skip-pytest` — skip running `pytest` if you only want the `rvkit` smoke checks.
 
-3. Review the generated files inside `./validation-output/`:
-   - `validation-report.md` — timestamp, `uname -a`, `/etc/os-release`, CPU summary, detected tool versions, `pytest` summary, and smoke-command exit codes.
+3. Review `./validation-reports/INDEX.md` and the latest run's files:
+   - `validation-report.md` — timestamp, label, execution mode, `uname -a`, `/etc/os-release`, CPU summary, detected tool versions, `pytest` summary, and smoke-command exit codes.
+   - `meta.env` — concise `key=value` metadata used to rebuild `INDEX.md` and power `--list-reports`.
    - `inspect.json`, `isa.json`, `validate.json`, `bench.json` — full `schema_version: "1.0"` JSON reports.
    - `pytest.txt` — test suite output (unless `--skip-pytest` was passed).
 
-> **Note:** `scripts/validate_env.sh` never modifies tracked repository files. Delete `./validation-output` whenever you are done.
+> **Note:** `scripts/validate_env.sh` never modifies tracked repository files, and `./validation-reports/` is gitignored so local snapshots are never accidentally committed.
 
 ## Option 2: Step-by-step manual run
 

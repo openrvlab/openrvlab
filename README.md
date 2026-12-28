@@ -63,10 +63,11 @@ Exit codes:
 pytest
 ```
 
-To capture a full reproducible environment snapshot (`validation-report.md` + `inspect`/`isa`/`validate`/`bench` JSON outputs + `pytest` summary) on a host or RISC-V board:
+To capture a full reproducible environment snapshot (saved automatically under `./validation-reports/<timestamp>_<label>_<arch>/` and indexed in `./validation-reports/INDEX.md`):
 
 ```bash
-./scripts/validate_env.sh --output-dir ./validation-output
+./scripts/validate_env.sh --label my-host --mode host
+./scripts/validate_env.sh --list-reports
 ```
 
 Unit tests use captured GNU and LLVM tool outputs so they run even without a RISC-V cross-toolchain. Integration tests exercise the CLI against controlled fixtures and mocked tool environments.
@@ -79,7 +80,7 @@ OpenRV Lab is actively growing, and you don't need to be a compiler or kernel ex
 
 Here is where we could use the most help right now:
 
-- **Hardware validation & board reports** — If you have access to a physical RISC-V board (especially an Orange Pi RV2, VisionFive 2, Milk-V, or SiFive board), follow our [validation testing guide](docs/guides/validation-testing.md) to run `./scripts/validate_env.sh --output-dir ./validation-output` and share the generated report in an issue.
+- **Hardware validation & board reports** — If you have access to a physical RISC-V board (especially an Orange Pi RV2, VisionFive 2, Milk-V, or SiFive board), follow our [validation testing guide](docs/guides/validation-testing.md) to run `./scripts/validate_env.sh --label <board> --mode native` and share the generated `validation-report.md` in an issue.
 - **More hardware & ISA profiles** — Add documented JSON profiles for boards, SoCs, or extension combos you care about (e.g., `rv64gc_zbc_zbs`, StarFive JH7110, Tenstorrent/SpacemiT targets, or custom MCU profiles).
 - **Tests & real-world ELF fixtures** — More edge-case fixtures (stripped binaries, Clang vs GCC outputs, unusual `.riscv.attributes`, multi-extension strings, malformed ELFs) help catch parser bugs early.
 - **Feature requests & ideas** — Wish `rvkit` checked a specific extension, printed a different summary, or supported a workflow you use daily? Open a feature request issue—even rough ideas are great starting points for discussion.
