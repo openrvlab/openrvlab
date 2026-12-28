@@ -112,8 +112,10 @@ A target-profile `pass` confirms only that available static checks found no conf
 
 After each run, `scripts/validate_env.sh` prints a summary and checks whether a published report for your `--label` already exists under `docs/hardware/reports/<label>/`.
 
-- **If no report exists yet:** the script will invite you to contribute it via PR (or issue). If running interactively, answering `y` copies that run into `docs/hardware/reports/<label>/<run-folder>/` (without committing or pushing anything).
-- **Review before sharing:** check `validation-report.md` and remove any private paths or hostnames you prefer not to publish. **Do not** attach proprietary or sensitive binaries.
+- **If no report exists yet:** the script will invite you to contribute it via a **draft PR** (or issue).
+  - Running interactively (or passing `--auto-pr`), answering `y` copies that run into `docs/hardware/reports/<label>/<run-folder>/`, creates a `docs/report-<label>` branch (only when your git tree has no other uncommitted edits), commits just the report, pushes it, and opens a **draft PR** using `gh` so you can **review it for private paths/hostnames and click "Ready for review"** before submitting.
+  - If `gh` isn't installed/authenticated or your tree is dirty, it safely falls back to printing the manual steps below.
+- **Privacy note:** always review `validation-report.md` and remove any private paths or hostnames you prefer not to publish. **Do not** attach proprietary or sensitive binaries.
 
 ### Submit via Pull Request (preferred for new boards / environments)
 
