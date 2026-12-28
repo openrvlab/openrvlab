@@ -110,12 +110,27 @@ A target-profile `pass` confirms only that available static checks found no conf
 
 ## Sharing your report
 
-1. Open a new issue using the **Research / experiment** or **Bug report** template (or comment on an existing hardware issue such as [#6](https://github.com/openrvlab/openrvlab/issues/6) for Orange Pi RV2).
-2. Paste `validation-report.md` (review it first to remove any private paths or hostnames you prefer not to share).
-3. Clearly state:
-   - Exact board model / revision (or `QEMU` version if emulated).
-   - Whether tests ran natively on hardware, inside QEMU, or on an `x86_64` host.
-   - Any unexpected warnings, failures, or decoding anomalies.
-   - **Do not** attach proprietary or sensitive binaries.
+After each run, `scripts/validate_env.sh` prints a summary and checks whether a published report for your `--label` already exists under `docs/hardware/reports/<label>/`.
+
+- **If no report exists yet:** the script will invite you to contribute it via PR (or issue). If running interactively, answering `y` copies that run into `docs/hardware/reports/<label>/<run-folder>/` (without committing or pushing anything).
+- **Review before sharing:** check `validation-report.md` and remove any private paths or hostnames you prefer not to publish. **Do not** attach proprietary or sensitive binaries.
+
+### Submit via Pull Request (preferred for new boards / environments)
+
+```bash
+git checkout -b docs/report-<label>
+git add docs/hardware/reports/<label>/<run-folder>
+git commit -m "docs(hardware): add <label> validation report"
+git push -u origin docs/report-<label>
+```
+
+Then open a PR on GitHub — clearly stating:
+- Exact board model / revision (or `QEMU` version if emulated).
+- Whether tests ran natively on hardware, inside QEMU, or on an `x86_64` host.
+- Any unexpected warnings, failures, or decoding anomalies.
+
+### Submit via GitHub Issue
+
+Alternatively, open a new issue using the **Research / experiment** or **Bug report** template (or comment on an existing hardware issue such as [#6](https://github.com/openrvlab/openrvlab/issues/6) for Orange Pi RV2) and paste `validation-report.md`.
 
 Every report — pass or fail — helps improve OpenRV Lab!
