@@ -54,6 +54,51 @@ def test_classify_mnemonic_extension_hints() -> None:
     assert "Zicsr" in classify_mnemonic_extension("csrrs", encoding_bytes=4)
     assert "Zifencei" in classify_mnemonic_extension("fence.i", encoding_bytes=4)
     assert "V" in classify_mnemonic_extension("vadd.vv", encoding_bytes=4)
+    assert "V" in classify_mnemonic_extension("vsetvli", encoding_bytes=4)
+    assert "V" in classify_mnemonic_extension("vsetivli", encoding_bytes=4)
+    assert "V" in classify_mnemonic_extension("vsetvl", encoding_bytes=4)
     assert "C" in classify_mnemonic_extension("ret", encoding_bytes=2)
     assert "I" in classify_mnemonic_extension("ret", encoding_bytes=2)
     assert classify_mnemonic_extension("<unknown>", encoding_bytes=4) == []
+
+
+def test_parse_gnu_and_llvm_objdump_rv64gcv() -> None:
+    gnu = parse_disassembly((OUTPUTS_DIR / "gnu_objdump_d_rv64gcv.txt").read_text(encoding="utf-8"))
+    llvm = parse_disassembly((OUTPUTS_DIR / "llvm_objdump_d_rv64gcv.txt").read_text(encoding="utf-8"))
+    assert gnu["total_decoded_instructions"] == llvm["total_decoded_instructions"]
+    assert gnu["vector_summary"] == llvm["vector_summary"]
+    assert "V" in gnu["inferred_extension_names"]
+    vec = gnu["vector_summary"]
+    assert vec["total_vector_instructions"] == 5
+    assert vec["by_class"] == {
+        "config": 1,
+        "integer_arith": 1,
+        "load_store": 3,
+    }
+
+
+def test_classify_rvv_instruction_classes() -> None:
+    from openrv.isa.disassembly import classify_rvv_instruction
+
+    assert classify_rvv_instruction("vsetvli") == "config"
+    assert classify_rvv_instruction("vsetivli") == "config"
+    assert classify_rvv_instruction("vsetvl") == "config"
+    assert classify_rvv_instruction("vle32.v") == "load_store"
+    assert classify_rvv_instruction("vse32.v") == "load_store"
+    assert classify_rvv_instruction("vluxei32.v") == "load_store"
+    assert classify_rvv_instruction("vsuxei32.v") == "load_store"
+    assert classify_rvv_instruction("vadd.vv") == "integer_arith"
+    assert classify_rvv_instruction("vsub.vx") == "integer_arith"
+    assert classify_rvv_instruction("vmul.vv") == "integer_arith"
+    assert classify_rvv_instruction("vfmacc.vv") == "fp_arith"
+    assert classify_rvv_instruction("vmv.v.i") == "mask_perm_move"
+    assert classify_rvv_instruction("vmand.mm") == "mask_perm_move"
+    assert classify_rvv_instruction("add") is None
+    assert classify_rvv_instruction("<unknown>") is None
+
+
+def test_parse_disassembly_non_vector_summary_is_empty() -> None:
+    obs = parse_disassembly((OUTPUTS_DIR / "gnu_objdump_d_rv64.txt").read_text(encoding="utf-8"))
+    assert obs["vector_summary"]["total_vector_instructions"] == 0
+    assert obs["vector_summary"]["by_class"] == {}
+    assert obs["vector_summary"]["mnemonics"] == []

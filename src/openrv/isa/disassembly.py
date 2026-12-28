@@ -112,6 +112,81 @@ _MNEMONIC_TO_EXTENSION: dict[str, str] = {
 }
 
 
+# RVV 1.0 instruction classification patterns (conservative, non-exhaustive).
+_RVV_CONFIG_MNEMONICS = frozenset({"vsetvli", "vsetivli", "vsetvl"})
+_RVV_LOAD_STORE_RE = re.compile(
+    r"^(?:vl|vs)(?:"
+    r"e(?:8|16|32|64)(?:ff)?\.v|"
+    r"se(?:8|16|32|64)\.v|"
+    r"[uo]xei(?:8|16|32|64)\.v|"
+    r"seg\d+e(?:8|16|32|64)(?:ff)?\.v|"
+    r"sseg\d+e(?:8|16|32|64)\.v|"
+    r"[uo]xseg\d+ei(?:8|16|32|64)\.v|"
+    r"[1248]re?(?:8|16|32|64)?\.v|"
+    r"m\.v"
+    r")$"
+)
+_RVV_FP_PREFIXES = (
+    "vfadd", "vfsub", "vfrsub", "vfwadd", "vfwsub",
+    "vfmul", "vfdiv", "vfrdiv", "vfwmul",
+    "vfmacc", "vfnmacc", "vfmsac", "vfnmsac",
+    "vfmadd", "vfnmadd", "vfmsub", "vfnmsub",
+    "vfwmacc", "vfwnmacc", "vfwmsac", "vfwnmsac",
+    "vfsqrt", "vfrsqrt", "vfrec", "vfmin", "vfmax",
+    "vfsgnj", "vfclass", "vfmerge",
+    "vfcvt", "vfwcvt", "vfncvt",
+    "vmfeq", "vmfne", "vmflt", "vmfle", "vmfgt", "vmfge",
+    "vfred", "vfwred",
+)
+_RVV_MASK_PERM_MOVE_PREFIXES = (
+    "vmv", "vfmv",
+    "vmand", "vmnand", "vmxor", "vmor", "vmnor", "vmorn", "vmxnor",
+    "vcpop", "vfirst", "vmsbf", "vmsif", "vmsof", "viota", "vid",
+    "vslide", "vrgather", "vcompress",
+)
+_RVV_INT_ARITH_PREFIXES = (
+    "vadd", "vsub", "vrsub", "vwadd", "vwsub", "vzext", "vsext",
+    "vadc", "vsbc", "vmadc", "vmsbc",
+    "vand", "vor", "vxor",
+    "vsll", "vsrl", "vsra", "vnsrl", "vnsra",
+    "vmseq", "vmsne", "vmslt", "vmsle", "vmsgt",
+    "vmin", "vmax",
+    "vmul", "vdiv", "vrem", "vwmul",
+    "vmacc", "vnmsac", "vmadd", "vnmsub", "vwmacc",
+    "vmerge", "vsadd", "vssub", "vaadd", "vasub", "vsmul",
+    "vssrl", "vssra", "vnclip",
+    "vred", "vwred",
+)
+
+
+def classify_rvv_instruction(mnemonic: str) -> str | None:
+    """Classify an RVV 1.0 mnemonic into a high-level instruction class.
+
+    Returns one of ``"config"``, ``"load_store"``, ``"integer_arith"``,
+    ``"fp_arith"``, ``"mask_perm_move"``, ``"other_vector"``, or ``None`` if
+    the mnemonic does not appear to be an RVV 1.0 instruction.
+    """
+    low = mnemonic.lower()
+    if low in _DECODE_FAILURE_TOKENS or low.startswith("<") or low == "unimp":
+        return None
+    if low in _RVV_CONFIG_MNEMONICS:
+        return "config"
+    if _RVV_LOAD_STORE_RE.match(low):
+        return "load_store"
+    if "." not in low:
+        return None
+    stem = low.split(".", 1)[0]
+    if stem.startswith(_RVV_FP_PREFIXES):
+        return "fp_arith"
+    if stem.startswith(_RVV_MASK_PERM_MOVE_PREFIXES):
+        return "mask_perm_move"
+    if stem.startswith(_RVV_INT_ARITH_PREFIXES):
+        return "integer_arith"
+    if stem.startswith("v"):
+        return "other_vector"
+    return None
+
+
 def classify_mnemonic_extension(mnemonic: str, *, encoding_bytes: int | None = None) -> list[str]:
     """Return conservative extension hint labels for a decoded mnemonic.
 
@@ -126,7 +201,7 @@ def classify_mnemonic_extension(mnemonic: str, *, encoding_bytes: int | None = N
     if low.startswith("c.") or encoding_bytes == 2:
         hints.append("C")
 
-    if low.startswith("v") and "." in low:
+    if classify_rvv_instruction(low) is not None:
         hints.append("V")
         return hints
 
@@ -156,6 +231,9 @@ def parse_disassembly(text: str) -> dict[str, Any]:
     """
     mnemonic_counts: Counter[str] = Counter()
     extension_hint_counts: Counter[str] = Counter()
+    vector_class_counts: Counter[str] = Counter()
+    vector_mnemonic_classes: dict[str, str] = {}
+    vector_mnemonic_counts: Counter[str] = Counter()
     unclassified_mnemonics: set[str] = set()
     total_instructions = 0
     decode_anomalies = 0
@@ -193,6 +271,12 @@ def parse_disassembly(text: str) -> dict[str, Any]:
         mnemonic_low = mnemonic.lower()
         mnemonic_counts[mnemonic_low] += 1
 
+        rvv_class = classify_rvv_instruction(mnemonic_low)
+        if rvv_class is not None:
+            vector_class_counts[rvv_class] += 1
+            vector_mnemonic_counts[mnemonic_low] += 1
+            vector_mnemonic_classes[mnemonic_low] = rvv_class
+
         hints = classify_mnemonic_extension(mnemonic_low, encoding_bytes=encoding_bytes)
         if hints:
             for hint in hints:
@@ -208,6 +292,14 @@ def parse_disassembly(text: str) -> dict[str, Any]:
         {"extension": ext, "observed_instruction_count": count}
         for ext, count in sorted(extension_hint_counts.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
+    sorted_vector_mnemonics = [
+        {
+            "mnemonic": name,
+            "class": vector_mnemonic_classes[name],
+            "count": count,
+        }
+        for name, count in sorted(vector_mnemonic_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
 
     return {
         "evidence_type": "static_disassembly",
@@ -220,4 +312,9 @@ def parse_disassembly(text: str) -> dict[str, Any]:
         "inferred_extension_hints": sorted_hints,
         "inferred_extension_names": sorted(extension_hint_counts.keys()),
         "unclassified_mnemonics": sorted(unclassified_mnemonics),
+        "vector_summary": {
+            "total_vector_instructions": sum(vector_class_counts.values()),
+            "by_class": {k: vector_class_counts[k] for k in sorted(vector_class_counts)},
+            "mnemonics": sorted_vector_mnemonics,
+        },
     }
