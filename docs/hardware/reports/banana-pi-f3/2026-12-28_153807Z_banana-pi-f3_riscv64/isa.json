@@ -1,0 +1,215 @@
+{
+  "schema_version": "1.0",
+  "openrv_version": "0.3.1",
+  "command": "isa",
+  "input": {
+    "path": "/home/runner/_work/openrvlab/openrvlab/tests/fixtures/rv64gc.elf"
+  },
+  "status": "success",
+  "data": {
+    "backend": {
+      "readelf": {
+        "role": "readelf",
+        "name": "riscv64-linux-gnu-readelf",
+        "path": "/usr/bin/riscv64-linux-gnu-readelf",
+        "flavor": "gnu",
+        "version": "GNU readelf (GNU Binutils for Ubuntu) 2.42"
+      },
+      "objdump": {
+        "role": "objdump",
+        "name": "riscv64-linux-gnu-objdump",
+        "path": "/usr/bin/riscv64-linux-gnu-objdump",
+        "flavor": "gnu",
+        "version": "GNU objdump (GNU Binutils for Ubuntu) 2.42"
+      }
+    },
+    "declared_attributes": {
+      "source": "elf_riscv_attributes",
+      "available": true,
+      "present": true,
+      "stack_align_bytes": 16,
+      "unaligned_access": null,
+      "arch_raw": "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0",
+      "parsed_arch": {
+        "raw": "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0",
+        "valid": true,
+        "xlen": 64,
+        "base_isa": "rv64i",
+        "base_version": "2.1",
+        "g_shorthand": false,
+        "extensions": [
+          {
+            "name": "i",
+            "version": "2.1",
+            "raw_version": "2p1",
+            "category": "base"
+          },
+          {
+            "name": "m",
+            "version": "2.0",
+            "raw_version": "2p0",
+            "category": "single_letter"
+          },
+          {
+            "name": "a",
+            "version": "2.1",
+            "raw_version": "2p1",
+            "category": "single_letter"
+          },
+          {
+            "name": "f",
+            "version": "2.2",
+            "raw_version": "2p2",
+            "category": "single_letter"
+          },
+          {
+            "name": "d",
+            "version": "2.2",
+            "raw_version": "2p2",
+            "category": "single_letter"
+          },
+          {
+            "name": "c",
+            "version": "2.0",
+            "raw_version": "2p0",
+            "category": "single_letter"
+          },
+          {
+            "name": "zicsr",
+            "version": "2.0",
+            "raw_version": "2p0",
+            "category": "z_standard"
+          },
+          {
+            "name": "zifencei",
+            "version": "2.0",
+            "raw_version": "2p0",
+            "category": "z_standard"
+          },
+          {
+            "name": "zmmul",
+            "version": "1.0",
+            "raw_version": "1p0",
+            "category": "z_standard"
+          },
+          {
+            "name": "zaamo",
+            "version": "1.0",
+            "raw_version": "1p0",
+            "category": "z_standard"
+          },
+          {
+            "name": "zalrsc",
+            "version": "1.0",
+            "raw_version": "1p0",
+            "category": "z_standard"
+          },
+          {
+            "name": "zca",
+            "version": "1.0",
+            "raw_version": "1p0",
+            "category": "z_standard"
+          },
+          {
+            "name": "zcd",
+            "version": "1.0",
+            "raw_version": "1p0",
+            "category": "z_standard"
+          }
+        ],
+        "extension_names": [
+          "i",
+          "m",
+          "a",
+          "f",
+          "d",
+          "c",
+          "zicsr",
+          "zifencei",
+          "zmmul",
+          "zaamo",
+          "zalrsc",
+          "zca",
+          "zcd"
+        ],
+        "warnings": [],
+        "errors": []
+      },
+      "vector_attributes": {
+        "has_v_extension": false,
+        "v_version": null,
+        "zve_extensions": [],
+        "zvl_extensions": [],
+        "min_vlen_bits": null,
+        "other_vector_extensions": [],
+        "declared_vector_present": false
+      }
+    },
+    "observed_disassembly": {
+      "source": "static_disassembly",
+      "available": true,
+      "evidence_type": "static_disassembly",
+      "total_decoded_instructions": 9,
+      "unique_mnemonic_count": 6,
+      "compressed_16bit_count": 3,
+      "uncompressed_32bit_count": 6,
+      "decode_anomaly_count": 0,
+      "mnemonics": [
+        {
+          "mnemonic": "auipc",
+          "count": 2
+        },
+        {
+          "mnemonic": "lw",
+          "count": 2
+        },
+        {
+          "mnemonic": "ret",
+          "count": 2
+        },
+        {
+          "mnemonic": "addiw",
+          "count": 1
+        },
+        {
+          "mnemonic": "addw",
+          "count": 1
+        },
+        {
+          "mnemonic": "mulw",
+          "count": 1
+        }
+      ],
+      "inferred_extension_hints": [
+        {
+          "extension": "I",
+          "observed_instruction_count": 8
+        },
+        {
+          "extension": "C",
+          "observed_instruction_count": 3
+        },
+        {
+          "extension": "M",
+          "observed_instruction_count": 1
+        }
+      ],
+      "inferred_extension_names": [
+        "C",
+        "I",
+        "M"
+      ],
+      "unclassified_mnemonics": [],
+      "vector_summary": {
+        "total_vector_instructions": 0,
+        "by_class": {},
+        "mnemonics": []
+      }
+    },
+    "limitations": [
+      "Declared RISC-V ELF attributes record metadata written by the toolchain; they do not prove that a physical CPU supports every listed extension.",
+      "Disassembly-derived instruction usage is static evidence only. It is not a dynamic instruction trace and may omit runtime-generated code or unseen paths."
+    ]
+  },
+  "diagnostics": []
+}

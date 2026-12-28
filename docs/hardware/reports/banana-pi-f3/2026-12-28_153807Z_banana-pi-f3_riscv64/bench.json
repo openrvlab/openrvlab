@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "openrv_version": "0.3.1",
+  "command": "bench",
+  "input": {
+    "path": "/bin/true"
+  },
+  "status": "success",
+  "data": {
+    "environment": {
+      "os": "Linux",
+      "kernel": "6.6.63",
+      "arch": "riscv64",
+      "cpu_model": "Spacemit(R) X60",
+      "python_version": "3.12.3",
+      "runner": null,
+      "runner_version": null,
+      "execution_mode": "native"
+    },
+    "config": {
+      "warmup": 1,
+      "runs": 3,
+      "timeout_seconds": 30.0,
+      "target_args": []
+    },
+    "stats": {
+      "min_ms": 3.45,
+      "median_ms": 3.5087,
+      "mean_ms": 3.5005,
+      "max_ms": 3.5428,
+      "stdev_ms": 0.0469
+    },
+    "samples": [
+      {
+        "run": 1,
+        "elapsed_ms": 3.45,
+        "returncode": 0,
+        "stdout_bytes": 0,
+        "stderr_bytes": 0
+      },
+      {
+        "run": 2,
+        "elapsed_ms": 3.5087,
+        "returncode": 0,
+        "stdout_bytes": 0,
+        "stderr_bytes": 0
+      },
+      {
+        "run": 3,
+        "elapsed_ms": 3.5428,
+        "returncode": 0,
+        "stdout_bytes": 0,
+        "stderr_bytes": 0
+      }
+    ],
+    "all_runs_succeeded": true,
+    "caveats": [
+      "Wall-clock timing varies with CPU frequency scaling, thermal state, background load, caches, and memory pressure. Do not draw performance conclusions from noisy single runs."
+    ]
+  },
+  "diagnostics": []
+}

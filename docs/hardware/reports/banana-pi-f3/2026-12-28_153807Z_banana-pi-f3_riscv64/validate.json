@@ -1,0 +1,180 @@
+{
+  "schema_version": "1.0",
+  "openrv_version": "0.3.1",
+  "command": "validate",
+  "input": {
+    "path": "/home/runner/_work/openrvlab/openrvlab/tests/fixtures/rv64gc.elf"
+  },
+  "status": "success",
+  "data": {
+    "backend": {
+      "readelf": {
+        "role": "readelf",
+        "name": "riscv64-linux-gnu-readelf",
+        "path": "/usr/bin/riscv64-linux-gnu-readelf",
+        "flavor": "gnu",
+        "version": "GNU readelf (GNU Binutils for Ubuntu) 2.42"
+      },
+      "objdump": {
+        "role": "objdump",
+        "name": "riscv64-linux-gnu-objdump",
+        "path": "/usr/bin/riscv64-linux-gnu-objdump",
+        "flavor": "gnu",
+        "version": "GNU objdump (GNU Binutils for Ubuntu) 2.42"
+      }
+    },
+    "profile": {
+      "name": "rv64gc",
+      "description": "General-purpose 64-bit little-endian RISC-V Linux ABI (RV64IMAFDC / lp64d) target profile.",
+      "source": "builtin:rv64gc",
+      "schema_version": "1.0"
+    },
+    "result": "pass",
+    "summary": {
+      "total": 15,
+      "pass": 15,
+      "fail": 0,
+      "unknown": 0,
+      "not_checked": 0
+    },
+    "checks": [
+      {
+        "id": "tool.required.readelf",
+        "category": "toolchain",
+        "description": "Required backend tool 'readelf' must be available.",
+        "status": "pass",
+        "expected": "readelf",
+        "actual": "riscv64-linux-gnu-readelf",
+        "evidence": "Discovered riscv64-linux-gnu-readelf (GNU readelf (GNU Binutils for Ubuntu) 2.42)."
+      },
+      {
+        "id": "tool.required.objdump",
+        "category": "toolchain",
+        "description": "Required backend tool 'objdump' must be available.",
+        "status": "pass",
+        "expected": "objdump",
+        "actual": "riscv64-linux-gnu-objdump",
+        "evidence": "Discovered riscv64-linux-gnu-objdump (GNU objdump (GNU Binutils for Ubuntu) 2.42)."
+      },
+      {
+        "id": "elf.class",
+        "category": "elf_header",
+        "description": "Expected ELF class 'ELF64'.",
+        "status": "pass",
+        "expected": "ELF64",
+        "actual": "ELF64",
+        "evidence": "ELF header reports ELF class = 'ELF64'."
+      },
+      {
+        "id": "elf.machine",
+        "category": "elf_header",
+        "description": "Expected ELF machine architecture 'RISC-V'.",
+        "status": "pass",
+        "expected": "RISC-V",
+        "actual": "RISC-V",
+        "evidence": "ELF header reports ELF machine architecture = 'RISC-V'."
+      },
+      {
+        "id": "elf.endianness",
+        "category": "elf_header",
+        "description": "Expected ELF endianness 'little'.",
+        "status": "pass",
+        "expected": "little",
+        "actual": "little",
+        "evidence": "ELF header reports ELF endianness = 'little'."
+      },
+      {
+        "id": "elf.abi",
+        "category": "abi",
+        "description": "ELF ABI must match target profile expectation.",
+        "status": "pass",
+        "expected": "lp64d",
+        "actual": "lp64d",
+        "evidence": "Derived ABI 'lp64d' from ELF class 'ELF64' and e_flags '0x5, RVC, double-float ABI'."
+      },
+      {
+        "id": "isa.base",
+        "category": "declared_isa",
+        "description": "Declared base ISA must be 'rv64i'.",
+        "status": "pass",
+        "expected": "rv64i",
+        "actual": "rv64i",
+        "evidence": "Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0' declares base ISA 'rv64i'."
+      },
+      {
+        "id": "ext.required.i",
+        "category": "declared_isa",
+        "description": "Extension 'i' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:i",
+        "actual": "present",
+        "evidence": "Extension 'i' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.m",
+        "category": "declared_isa",
+        "description": "Extension 'm' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:m",
+        "actual": "present",
+        "evidence": "Extension 'm' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.a",
+        "category": "declared_isa",
+        "description": "Extension 'a' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:a",
+        "actual": "present",
+        "evidence": "Extension 'a' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.f",
+        "category": "declared_isa",
+        "description": "Extension 'f' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:f",
+        "actual": "present",
+        "evidence": "Extension 'f' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.d",
+        "category": "declared_isa",
+        "description": "Extension 'd' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:d",
+        "actual": "present",
+        "evidence": "Extension 'd' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.c",
+        "category": "declared_isa",
+        "description": "Extension 'c' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:c",
+        "actual": "present",
+        "evidence": "Extension 'c' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.zicsr",
+        "category": "declared_isa",
+        "description": "Extension 'zicsr' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:zicsr",
+        "actual": "present",
+        "evidence": "Extension 'zicsr' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      },
+      {
+        "id": "ext.required.zifencei",
+        "category": "declared_isa",
+        "description": "Extension 'zifencei' must be declared in ELF attributes.",
+        "status": "pass",
+        "expected": "present:zifencei",
+        "actual": "present",
+        "evidence": "Extension 'zifencei' found in declared Tag_RISCV_arch 'rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0_zmmul1p0_zaamo1p0_zalrsc1p0_zca1p0_zcd1p0'."
+      }
+    ],
+    "disclaimer": "A validation pass means the available checks found no conflict with the selected profile. It does not prove that the binary will execute on a physical CPU."
+  },
+  "diagnostics": []
+}
