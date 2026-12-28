@@ -35,6 +35,65 @@ _G_EXPANSION = ("i", "m", "a", "f", "d", "zicsr", "zifencei")
 _KNOWN_SINGLE_LETTERS = frozenset("iemafdqclbjtpvnh")
 _G_LETTER = "g"
 
+# RVV 1.0 vector extension constants.
+_VALID_ZVE_EXTENSIONS = frozenset({"zve32x", "zve32f", "zve64x", "zve64f", "zve64d"})
+_VALID_ZVL_BITS = frozenset({32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536})
+_ZVL_RE = re.compile(r"^zvl(\d+)b$")
+_OTHER_VECTOR_EXT_PREFIXES = ("zvf", "zvb", "zvk", "zvq", "zvt")
+
+
+def extract_vector_attributes(parsed_arch: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Summarize declared RVV 1.0 extensions from a parsed ``Tag_RISCV_arch`` dict.
+
+    Returns ``None`` if ``parsed_arch`` is ``None``. Never inspects disassembly
+    or merges observed instruction hints.
+    """
+    if parsed_arch is None:
+        return None
+
+    extensions = parsed_arch.get("extensions") or []
+    ext_names = [e.lower() for e in (parsed_arch.get("extension_names") or [])]
+    ext_by_name = {e["name"].lower(): e for e in extensions if isinstance(e, dict) and "name" in e}
+
+    has_v = "v" in ext_names
+    v_version = ext_by_name["v"].get("version") if "v" in ext_by_name else None
+
+    zve_extensions = sorted({n for n in ext_names if n in _VALID_ZVE_EXTENSIONS})
+    zvl_pairs: list[tuple[int, str]] = []
+    other_vector: set[str] = set()
+
+    for name in ext_names:
+        zvl_match = _ZVL_RE.match(name)
+        if zvl_match:
+            bits = int(zvl_match.group(1))
+            if bits in _VALID_ZVL_BITS:
+                zvl_pairs.append((bits, name))
+            else:
+                other_vector.add(name)
+            continue
+        if name in _VALID_ZVE_EXTENSIONS:
+            continue
+        if name.startswith("zve") or name.startswith(_OTHER_VECTOR_EXT_PREFIXES):
+            other_vector.add(name)
+
+    zvl_pairs.sort(key=lambda item: item[0])
+    zvl_extensions = [name for _, name in zvl_pairs]
+    min_vlen_bits = zvl_pairs[-1][0] if zvl_pairs else None
+    other_vector_extensions = sorted(other_vector)
+    declared_vector_present = bool(
+        has_v or zve_extensions or zvl_extensions or other_vector_extensions
+    )
+
+    return {
+        "has_v_extension": has_v,
+        "v_version": v_version,
+        "zve_extensions": zve_extensions,
+        "zvl_extensions": zvl_extensions,
+        "min_vlen_bits": min_vlen_bits,
+        "other_vector_extensions": other_vector_extensions,
+        "declared_vector_present": declared_vector_present,
+    }
+
 
 def _classify_extension(name: str) -> str:
     if name in ("i", "e"):
@@ -295,8 +354,21 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
         if name not in seen:
             seen.add(name)
             ext_names.append(name)
+        zvl_match = _ZVL_RE.match(name)
+        if zvl_match:
+            bits = int(zvl_match.group(1))
+            if bits not in _VALID_ZVL_BITS:
+                warnings.append(
+                    f"Non-standard or unsupported RVV vector-length extension '{name}' "
+                    "(expected power-of-two width from zvl32b to zvl65536b)."
+                )
+        elif name.startswith("zve") and name not in _VALID_ZVE_EXTENSIONS:
+            warnings.append(
+                f"Unrecognized RVV embedded vector extension '{name}' "
+                f"(known: {', '.join(sorted(_VALID_ZVE_EXTENSIONS))})."
+            )
 
-    return {
+    parsed_result = {
         "raw": arch_string,
         "valid": len(errors) == 0 and base_isa is not None,
         "xlen": xlen,
@@ -308,6 +380,7 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
         "warnings": warnings,
         "errors": errors,
     }
+    return parsed_result
 
 
 def parse_readelf_arch_attributes(text: str) -> dict[str, Any]:
@@ -350,6 +423,7 @@ def parse_readelf_arch_attributes(text: str) -> dict[str, Any]:
 
     present = any(v is not None for v in (arch_raw, stack_align, unaligned_access))
     parsed_arch = parse_riscv_arch_string(arch_raw) if arch_raw is not None else None
+    vector_attributes = extract_vector_attributes(parsed_arch)
 
     return {
         "present": present,
@@ -357,4 +431,5 @@ def parse_readelf_arch_attributes(text: str) -> dict[str, Any]:
         "unaligned_access": unaligned_access,
         "arch_raw": arch_raw,
         "parsed_arch": parsed_arch,
+        "vector_attributes": vector_attributes,
     }

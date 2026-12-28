@@ -96,3 +96,52 @@ def test_parse_arch_string_edge_cases_invalid() -> None:
     assert parse_riscv_arch_string("rv64i_")["valid"] is False
     assert parse_riscv_arch_string("rv64i_zicsr2p")["valid"] is False
     assert parse_riscv_arch_string("rv64q")["valid"] is False
+
+
+def test_parse_gnu_and_llvm_arch_rv64gcv() -> None:
+    gnu = parse_readelf_arch_attributes(
+        (OUTPUTS_DIR / "gnu_readelf_A_rv64gcv.txt").read_text(encoding="utf-8")
+    )
+    llvm = parse_readelf_arch_attributes(
+        (OUTPUTS_DIR / "llvm_readelf_A_rv64gcv.txt").read_text(encoding="utf-8")
+    )
+    assert gnu["vector_attributes"] == llvm["vector_attributes"]
+    vec = gnu["vector_attributes"]
+    assert vec["declared_vector_present"] is True
+    assert vec["has_v_extension"] is True
+    assert vec["v_version"] == "1.0"
+    assert vec["zve_extensions"] == ["zve32f", "zve32x", "zve64d", "zve64f", "zve64x"]
+    assert vec["zvl_extensions"] == ["zvl32b", "zvl64b", "zvl128b"]
+    assert vec["min_vlen_bits"] == 128
+
+
+def test_parse_arch_rvv_embedded_zve_and_zvl() -> None:
+    from openrv.isa.attributes import extract_vector_attributes
+
+    parsed = parse_riscv_arch_string("rv64imac_zve64x1p0_zvl256b1p0_zvfh1p0")
+    assert parsed["valid"] is True
+    vec = extract_vector_attributes(parsed)
+    assert vec is not None
+    assert vec["declared_vector_present"] is True
+    assert vec["has_v_extension"] is False
+    assert vec["v_version"] is None
+    assert vec["zve_extensions"] == ["zve64x"]
+    assert vec["zvl_extensions"] == ["zvl256b"]
+    assert vec["min_vlen_bits"] == 256
+    assert vec["other_vector_extensions"] == ["zvfh"]
+
+
+def test_parse_arch_non_vector_has_declared_vector_false() -> None:
+    gnu = parse_readelf_arch_attributes(
+        (OUTPUTS_DIR / "gnu_readelf_A_rv64.txt").read_text(encoding="utf-8")
+    )
+    assert gnu["vector_attributes"]["declared_vector_present"] is False
+    assert gnu["vector_attributes"]["has_v_extension"] is False
+    assert gnu["vector_attributes"]["min_vlen_bits"] is None
+
+
+def test_parse_arch_warns_on_non_standard_zvl_and_zve() -> None:
+    parsed = parse_riscv_arch_string("rv64i_zve16x1p0_zvl100b1p0")
+    assert parsed["valid"] is True
+    assert any("zve16x" in w for w in parsed["warnings"])
+    assert any("zvl100b" in w for w in parsed["warnings"])
