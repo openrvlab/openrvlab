@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from openrv.binary.parser import (
+    parse_readelf_comment,
     parse_readelf_header,
     parse_readelf_relocations,
     parse_readelf_sections,
@@ -128,6 +129,35 @@ def inspect_elf(
             )
         )
 
+    has_comment_section = (
+        any(sec.get("name") == ".comment" for sec in sections) if sections else True
+    )
+    if not has_comment_section:
+        producer: dict[str, Any] = {
+            "source": "elf_comment_section",
+            "present": False,
+            "raw_strings": [],
+            "compilers": [],
+        }
+    else:
+        com_res = run_tool([readelf.path, "-p", ".comment", str(elf_path)], timeout=timeout)
+        if com_res.ok:
+            producer = parse_readelf_comment(com_res.stdout)
+        else:
+            producer = {
+                "source": "elf_comment_section",
+                "present": None,
+                "raw_strings": None,
+                "compilers": None,
+            }
+            diagnostics.append(
+                Diagnostic(
+                    level="warning",
+                    code="producer_unavailable",
+                    message=f"Failed to read .comment section with '{readelf.name} -p .comment'.",
+                )
+            )
+
     size_summary = summarize_sections(sections, preview.file_size)
 
     data: dict[str, Any] = {
@@ -137,6 +167,7 @@ def inspect_elf(
         "file_size_bytes": preview.file_size,
         "header": header,
         "size_summary": size_summary,
+        "producer": producer,
         "sections": sections,
         "segments": segments,
         "symbols": {
