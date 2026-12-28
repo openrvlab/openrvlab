@@ -8,7 +8,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 {
   "schema_version": "1.0",
   "openrv_version": "0.2.0",
-  "command": "inspect | isa | validate | compare",
+  "command": "inspect | isa | validate | compare | bench",
   "input": {
     "path": "<input-path>"
   },
@@ -29,7 +29,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 
 - `schema_version` (`string`): Public JSON schema version (`"1.0"`).
 - `openrv_version` (`string`): OpenRV Lab release version (`"0.2.0"`).
-- `command` (`string`): One of `"inspect"`, `"isa"`, `"validate"`, or `"compare"`.
+- `command` (`string`): One of `"inspect"`, `"isa"`, `"validate"`, `"compare"`, or `"bench"`.
 - `input.path` (`string`): Exact input file path passed by the caller.
 - `status` (`string`):
   - `"success"` (exit code `0`)
@@ -126,3 +126,12 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
   - For `inspect`: `header_changes`, `size_deltas`, `section_diff` (`added`, `removed`, `resized`), `counts_deltas` (`symbols`, `relocations`), `producer_diff`
   - For `isa`: `declared_diff` (`base_isa`, `arch_raw`, `extensions`, `vector_attributes`) and `observed_diff` (`instruction_deltas`, `extension_hints`, `vector_summary_diff`) — strictly separated
 - `disclaimer`: explicit statement that static metadata/instruction-count differences do not imply runtime performance changes.
+
+## `bench` payload (`data`)
+
+- `environment`: `{ "os", "kernel", "arch", "cpu_model", "python_version", "runner", "runner_version", "execution_mode" }` (`execution_mode` is `"native"` or `"emulated"`)
+- `config`: `{ "warmup": int, "runs": int, "timeout_seconds": float, "target_args": list[str] }`
+- `stats`: `{ "min_ms": float | null, "median_ms": float | null, "mean_ms": float | null, "max_ms": float | null, "stdev_ms": float | null }`
+- `samples`: list of `{ "run": int, "elapsed_ms": float, "returncode": int, "stdout_bytes": int, "stderr_bytes": int }`
+- `all_runs_succeeded`: boolean
+- `caveats`: list of explicit timing/emulation caveat strings

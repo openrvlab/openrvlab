@@ -121,3 +121,25 @@ rvkit compare <baseline.json> <candidate.json> [--format text|json]
 - `2` — Missing/unreadable file, invalid JSON, unsupported `schema_version` or command, `status: "error"` input report, or mismatched report commands (e.g., `inspect` vs `isa`).
 
 > **Disclaimer:** Static metadata and instruction-count differences do **not** imply runtime performance improvements or speedups.
+
+## `rvkit bench`
+
+Run repeatable wall-clock timing benchmarks for an executable workload (optionally under an emulator such as `qemu-riscv64`) using `subprocess.run(..., shell=False)` and monotonic `time.perf_counter_ns()`.
+
+```bash
+rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]
+```
+
+**Options:**
+- `--warmup N` — unmeasured warm-up runs before timing (default: `1`).
+- `--runs M` — measured repetitions (default: `5`).
+- `--runner CMD` — optional runner prefix command (e.g., `--runner "qemu-riscv64 -L /usr/riscv64-linux-gnu"`). Parsed safely via `shlex.split`, never via a shell.
+- `--timeout SEC` — per-run timeout in seconds (default: `30.0`).
+- `-- <args>...` — optional arguments forwarded verbatim to the target executable.
+
+**Exit codes:**
+- `0` — all warm-up and measured runs exited `0`.
+- `1` — a warm-up or measured run exited non-zero (`status: "validation_failed"`).
+- `2` — invalid arguments, missing/non-executable target, missing runner, timeout, or execution error.
+
+> **Emulation & noise caveats:** Reports explicitly label `execution_mode` as `native` or `emulated` and emit a `warning` diagnostic when running under an emulator (e.g., `qemu-*`). Emulated timings do not reflect physical silicon performance, and wall-clock timings vary with CPU frequency scaling, thermals, and background load.
