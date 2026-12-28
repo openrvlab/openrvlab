@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # Reproducible host/hardware validation script for OpenRV Lab (rvkit).
 # Records OS/CPU/toolchain versions, runs pytest (optional), and executes
-# the inspect -> isa -> validate -> bench smoke workflow without modifying
-# repository files.
+# the inspect -> isa -> validate -> bench smoke workflow into a structured
+# validation-reports/ directory without modifying tracked repository files.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+REPORTS_DIR="${REPO_ROOT}/validation-reports"
 OUTPUT_DIR=""
+OUTPUT_DIR_EXPLICIT=0
+LABEL="host"
+EXEC_MODE="unspecified"
+IF_EXISTS=""
 FIXTURE="${REPO_ROOT}/tests/fixtures/rv64gc.elf"
 PROFILE="rv64gc"
 BENCH_CMD=""
 SKIP_PYTEST=0
+LIST_REPORTS=0
 
 usage() {
   cat <<'EOF'
@@ -23,26 +29,151 @@ Run a non-destructive validation snapshot for OpenRV Lab (rvkit):
   1. Record OS, kernel, CPU, and toolchain versions.
   2. Run pytest (unless --skip-pytest is set).
   3. Run rvkit inspect, isa, validate, and bench smoke checks.
-  4. Write validation-report.md and JSON reports to --output-dir.
+  4. Save validation-report.md and JSON reports in a self-named folder under
+     --reports-dir (default: ./validation-reports/) and update INDEX.md.
 
 Options:
-  --output-dir DIR   Directory for generated report files (default: temp dir)
-  --fixture PATH     ELF fixture to inspect/analyze/validate
-                     (default: tests/fixtures/rv64gc.elf)
-  --profile NAME     Target profile name or JSON path for rvkit validate
-                     (default: rv64gc)
-  --bench-cmd PATH   Safe native executable for rvkit bench smoke check
-                     (default: /bin/true)
-  --skip-pytest      Skip running pytest
-  -h, --help         Show this help message and exit
+  --reports-dir DIR     Root directory storing all validation runs
+                        (default: ./validation-reports)
+  --output-dir DIR      Explicit folder for this run instead of auto-naming
+                        inside --reports-dir
+  --label NAME          Short label for this environment (e.g. orange-pi-rv2,
+                        qemu-riscv64-virt, host; default: host)
+  --mode MODE           Execution mode label: host | emulated | native | unspecified
+                        (default: unspecified)
+  --if-exists POLICY    What to do if the target directory already exists and
+                        is non-empty: error | suffix | overwrite
+                        (default: suffix for auto-named runs, error for --output-dir)
+  --fixture PATH        ELF fixture to inspect/analyze/validate
+                        (default: tests/fixtures/rv64gc.elf)
+  --profile NAME        Target profile name or JSON path for rvkit validate
+                        (default: rv64gc)
+  --bench-cmd PATH      Safe native executable for rvkit bench smoke check
+                        (default: /bin/true)
+  --skip-pytest         Skip running pytest
+  --list-reports        List all validation runs stored in --reports-dir and exit 0
+  -h, --help            Show this help message and exit
 EOF
+}
+
+sanitize_name() {
+  printf '%s' "$1" | tr -cs 'a-zA-Z0-9._-' '-' | sed 's/^-*//; s/-*$//'
+}
+
+rebuild_index() {
+  local dir="$1"
+  local index_file="${dir}/INDEX.md"
+  local tmp_index
+  tmp_index="$(mktemp)"
+
+  {
+    cat <<'EOF'
+# OpenRV Lab — Validation Reports Index
+
+| Timestamp (UTC) | Label | Arch | Mode | pytest | Result | Folder |
+| --- | --- | --- | --- | --- | --- | --- |
+EOF
+    local found=0
+    local meta_file
+    # Sort newest first by directory name
+    while IFS= read -r meta_file; do
+      [[ -f "${meta_file}" ]] || continue
+      found=1
+      local run_dir run_name ts lbl arch mode py_stat res
+      run_dir="$(dirname "${meta_file}")"
+      run_name="$(basename "${run_dir}")"
+      ts="unknown"; lbl="unknown"; arch="unknown"; mode="unspecified"; py_stat="unknown"; res="unknown"
+      while IFS='=' read -r k v; do
+        case "${k}" in
+          timestamp_utc) ts="${v}" ;;
+          label) lbl="${v}" ;;
+          arch) arch="${v}" ;;
+          mode) mode="${v}" ;;
+          pytest_status) py_stat="${v}" ;;
+          overall_result) res="${v}" ;;
+        esac
+      done < "${meta_file}"
+      printf '| `%s` | `%s` | `%s` | `%s` | `%s` | `%s` | [%s](%s/validation-report.md) |\n' \
+        "${ts}" "${lbl}" "${arch}" "${mode}" "${py_stat}" "${res}" "${run_name}" "${run_name}"
+    done < <(find "${dir}" -mindepth 2 -maxdepth 2 -name "meta.env" 2>/dev/null | sort -r)
+
+    if [[ "${found}" -eq 0 ]]; then
+      echo "| *(none yet)* | - | - | - | - | - | - |"
+    fi
+  } > "${tmp_index}"
+
+  mv "${tmp_index}" "${index_file}"
+}
+
+list_reports() {
+  local dir="$1"
+  if [[ ! -d "${dir}" ]]; then
+    echo "No validation reports directory found at: ${dir}"
+    return 0
+  fi
+  local count=0
+  local meta_file
+  echo "Validation reports in ${dir}:"
+  while IFS= read -r meta_file; do
+    [[ -f "${meta_file}" ]] || continue
+    count=$((count + 1))
+    local run_dir run_name ts lbl arch mode res
+    run_dir="$(dirname "${meta_file}")"
+    run_name="$(basename "${run_dir}")"
+    ts="unknown"; lbl="unknown"; arch="unknown"; mode="unspecified"; res="unknown"
+    while IFS='=' read -r k v; do
+      case "${k}" in
+        timestamp_utc) ts="${v}" ;;
+        label) lbl="${v}" ;;
+        arch) arch="${v}" ;;
+        mode) mode="${v}" ;;
+        overall_result) res="${v}" ;;
+      esac
+    done < "${meta_file}"
+    printf '  - %s  [result=%s, label=%s, arch=%s, mode=%s, ts=%s]\n' \
+      "${run_name}" "${res}" "${lbl}" "${arch}" "${mode}" "${ts}"
+  done < <(find "${dir}" -mindepth 2 -maxdepth 2 -name "meta.env" 2>/dev/null | sort -r)
+
+  if [[ "${count}" -eq 0 ]]; then
+    echo "  (no validation runs recorded yet)"
+  fi
+  if [[ -f "${dir}/INDEX.md" ]]; then
+    echo "Index: ${dir}/INDEX.md"
+  fi
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --reports-dir)
+      [[ $# -ge 2 ]] || { echo "Error: --reports-dir requires a value" >&2; exit 2; }
+      REPORTS_DIR="$2"
+      shift 2
+      ;;
     --output-dir)
       [[ $# -ge 2 ]] || { echo "Error: --output-dir requires a value" >&2; exit 2; }
       OUTPUT_DIR="$2"
+      OUTPUT_DIR_EXPLICIT=1
+      shift 2
+      ;;
+    --label)
+      [[ $# -ge 2 ]] || { echo "Error: --label requires a value" >&2; exit 2; }
+      LABEL="$2"
+      shift 2
+      ;;
+    --mode)
+      [[ $# -ge 2 ]] || { echo "Error: --mode requires a value" >&2; exit 2; }
+      case "$2" in
+        host|emulated|native|unspecified) EXEC_MODE="$2" ;;
+        *) echo "Error: --mode must be one of: host, emulated, native, unspecified" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --if-exists)
+      [[ $# -ge 2 ]] || { echo "Error: --if-exists requires a value" >&2; exit 2; }
+      case "$2" in
+        error|suffix|overwrite) IF_EXISTS="$2" ;;
+        *) echo "Error: --if-exists must be one of: error, suffix, overwrite" >&2; exit 2 ;;
+      esac
       shift 2
       ;;
     --fixture)
@@ -64,6 +195,10 @@ while [[ $# -gt 0 ]]; do
       SKIP_PYTEST=1
       shift
       ;;
+    --list-reports)
+      LIST_REPORTS=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -76,11 +211,70 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${OUTPUT_DIR}" ]]; then
-  OUTPUT_DIR="$(mktemp -d -t openrvlab-validate-XXXXXX)"
-else
-  mkdir -p "${OUTPUT_DIR}"
+if [[ "${LIST_REPORTS}" -eq 1 ]]; then
+  list_reports "${REPORTS_DIR}"
+  exit 0
 fi
+
+TIMESTAMP_UTC="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+TIMESTAMP_SLUG="$(date -u '+%Y-%m-%d_%H%M%SZ')"
+ARCH="$(uname -m 2>/dev/null || echo 'unknown')"
+SAFE_LABEL="$(sanitize_name "${LABEL}")"
+if [[ -z "${SAFE_LABEL}" ]]; then
+  SAFE_LABEL="host"
+fi
+SAFE_ARCH="$(sanitize_name "${ARCH}")"
+if [[ -z "${SAFE_ARCH}" ]]; then
+  SAFE_ARCH="unknown"
+fi
+
+# Determine target output directory and collision policy.
+if [[ "${OUTPUT_DIR_EXPLICIT}" -eq 0 ]]; then
+  mkdir -p "${REPORTS_DIR}"
+  OUTPUT_DIR="${REPORTS_DIR}/${TIMESTAMP_SLUG}_${SAFE_LABEL}_${SAFE_ARCH}"
+  if [[ -z "${IF_EXISTS}" ]]; then
+    IF_EXISTS="suffix"
+  fi
+else
+  if [[ -z "${IF_EXISTS}" ]]; then
+    IF_EXISTS="error"
+  fi
+fi
+
+# Handle already-existing non-empty target directory safely.
+if [[ -e "${OUTPUT_DIR}" ]]; then
+  if [[ ! -d "${OUTPUT_DIR}" ]]; then
+    echo "Error: target path exists and is not a directory: ${OUTPUT_DIR}" >&2
+    exit 2
+  fi
+  if [[ -n "$(ls -A "${OUTPUT_DIR}" 2>/dev/null || true)" ]]; then
+    case "${IF_EXISTS}" in
+      error)
+        echo "Error: output directory already exists and is not empty: ${OUTPUT_DIR}" >&2
+        echo "Hint: pass --if-exists suffix to keep both runs, or --if-exists overwrite to replace it." >&2
+        exit 2
+        ;;
+      suffix)
+        base_dir="${OUTPUT_DIR}"
+        idx=2
+        while [[ -e "${base_dir}-${idx}" ]]; do
+          idx=$((idx + 1))
+        done
+        OUTPUT_DIR="${base_dir}-${idx}"
+        ;;
+      overwrite)
+        rm -f "${OUTPUT_DIR}/validation-report.md" \
+              "${OUTPUT_DIR}/meta.env" \
+              "${OUTPUT_DIR}/inspect.json" \
+              "${OUTPUT_DIR}/isa.json" \
+              "${OUTPUT_DIR}/validate.json" \
+              "${OUTPUT_DIR}/bench.json" \
+              "${OUTPUT_DIR}/pytest.txt"
+        ;;
+    esac
+  fi
+fi
+mkdir -p "${OUTPUT_DIR}"
 
 if [[ -z "${BENCH_CMD}" ]]; then
   if [[ -x "/bin/true" ]]; then
@@ -139,7 +333,6 @@ rvkit_version() {
   echo "${out:-unknown}"
 }
 
-TIMESTAMP_UTC="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 UNAME_OUT="$(uname -a 2>/dev/null || echo 'unknown')"
 
 OS_RELEASE="unavailable"
@@ -155,8 +348,8 @@ elif [[ -r /proc/cpuinfo ]]; then
 fi
 
 REPORT_PATH="${OUTPUT_DIR}/validation-report.md"
+META_PATH="${OUTPUT_DIR}/meta.env"
 OVERALL_FAIL=0
-
 SMOKE_ROWS=""
 
 run_smoke() {
@@ -197,16 +390,30 @@ run_smoke "rvkit isa" "${OUTPUT_DIR}/isa.json" isa "${FIXTURE}" --format json
 run_smoke "rvkit validate --profile ${PROFILE}" "${OUTPUT_DIR}/validate.json" validate "${FIXTURE}" --profile "${PROFILE}" --format json
 run_smoke "rvkit bench" "${OUTPUT_DIR}/bench.json" bench "${BENCH_CMD}" --warmup 1 --runs 3 --format json
 
+OVERALL_RESULT="$([[ "${OVERALL_FAIL}" -eq 0 ]] && echo "pass" || echo "fail")"
+
+cat > "${META_PATH}" <<EOF
+timestamp_utc=${TIMESTAMP_UTC}
+label=${SAFE_LABEL}
+arch=${ARCH}
+mode=${EXEC_MODE}
+profile=${PROFILE}
+pytest_status=${PYTEST_STATUS}
+overall_result=${OVERALL_RESULT}
+EOF
+
 {
   cat <<EOF
 # OpenRV Lab Environment Validation Report
 
 - **Timestamp (UTC):** \`${TIMESTAMP_UTC}\`
+- **Label:** \`${SAFE_LABEL}\`
+- **Execution mode:** \`${EXEC_MODE}\`
 - **Repository:** \`${REPO_ROOT}\`
 - **Fixture:** \`${FIXTURE}\`
 - **Profile:** \`${PROFILE}\`
 - **Bench target:** \`${BENCH_CMD}\`
-- **Overall result:** \`$([[ "${OVERALL_FAIL}" -eq 0 ]] && echo "pass" || echo "fail")\`
+- **Overall result:** \`${OVERALL_RESULT}\`
 
 ## System Information
 
@@ -248,13 +455,22 @@ ${CPU_INFO}
 | Command | Exit code | JSON report |
 | --- | --- | --- |
 ${SMOKE_ROWS}
-
 > Note: Confirm whether this run was executed on native RISC-V hardware, an emulated QEMU guest, or an \`x86_64\` host before publishing results. Do not treat static or emulated checks as proof of physical silicon behavior.
 EOF
 } > "${REPORT_PATH}"
 
+# Update INDEX.md when the run lives directly under REPORTS_DIR.
+ABS_REPORTS="$(cd "${REPORTS_DIR}" 2>/dev/null && pwd || true)"
+ABS_OUT_PARENT="$(cd "$(dirname "${OUTPUT_DIR}")" 2>/dev/null && pwd || true)"
+if [[ -n "${ABS_REPORTS}" && "${ABS_OUT_PARENT}" == "${ABS_REPORTS}" ]]; then
+  rebuild_index "${REPORTS_DIR}"
+fi
+
 echo "OpenRV Lab validation report written to: ${REPORT_PATH}"
 echo "Artifacts directory: ${OUTPUT_DIR}"
+if [[ -n "${ABS_REPORTS}" && "${ABS_OUT_PARENT}" == "${ABS_REPORTS}" && -f "${REPORTS_DIR}/INDEX.md" ]]; then
+  echo "Reports index updated: ${REPORTS_DIR}/INDEX.md"
+fi
 echo "pytest: ${PYTEST_STATUS} (${PYTEST_SUMMARY})"
 echo "Overall status: $([[ "${OVERALL_FAIL}" -eq 0 ]] && echo "PASS" || echo "FAIL")"
 
