@@ -51,6 +51,59 @@ jobs:
         id: validate_env
         run: ./scripts/validate_env.sh --label "${{ matrix.label }}" --mode native --output-dir ./hw-report-${{ matrix.label }}
 
+      - name: Native JIT and codegen smoke run (non-blocking)
+        if: contains(fromJSON('["banana-pi-f3","milkv-jupiter2"]'), matrix.label)
+        continue-on-error: true
+        env:
+          BOARD_LABEL: ${{ matrix.label }}
+        run: |
+          if ! command -v gcc >/dev/null 2>&1 || ! command -v make >/dev/null 2>&1; then
+            (sudo apt-get update && sudo apt-get install -y gcc make) || true
+          fi
+          CC_BIN="$(command -v riscv64-linux-gnu-gcc || command -v gcc || true)"
+          JIT_OUT="$(mktemp)"
+          CODEGEN_OUT="$(mktemp)"
+          JIT_STATUS="skipped"
+          CODEGEN_STATUS="skipped"
+          if [ -n "${CC_BIN}" ] && command -v make >/dev/null 2>&1; then
+            if make -C research/riscv-jit clean all CC="${CC_BIN}" >"${JIT_OUT}" 2>&1 && ./research/riscv-jit/jit_poc >>"${JIT_OUT}" 2>&1; then
+              JIT_STATUS="pass"
+            else
+              JIT_STATUS="fail"
+            fi
+          fi
+          if [ -x ".venv/bin/python" ] && [ -f "integrations/mlir/compare_codegen.py" ]; then
+            if .venv/bin/python integrations/mlir/compare_codegen.py >"${CODEGEN_OUT}" 2>&1; then
+              CODEGEN_STATUS="pass"
+            else
+              CODEGEN_STATUS="fail"
+            fi
+          fi
+          {
+            echo ""
+            echo "### Native Smoke Run — \`${BOARD_LABEL}\` (non-blocking)"
+            echo ""
+            echo "- \`research/riscv-jit/jit_poc\`: \`${JIT_STATUS}\`"
+            echo "- \`integrations/mlir/compare_codegen.py\`: \`${CODEGEN_STATUS}\`"
+            echo ""
+            echo "<details><summary>Native jit_poc output</summary>"
+            echo ""
+            echo '```text'
+            cat "${JIT_OUT}"
+            echo '```'
+            echo ""
+            echo "</details>"
+            echo ""
+            echo "<details><summary>compare_codegen.py output</summary>"
+            echo ""
+            echo '```json'
+            cat "${CODEGEN_OUT}"
+            echo '```'
+            echo ""
+            echo "</details>"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          rm -f "${JIT_OUT}" "${CODEGEN_OUT}"
+
       - name: Write job summary
         if: always()
         env:
