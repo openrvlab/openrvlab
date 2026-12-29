@@ -247,3 +247,207 @@ def test_run_matrix_and_cli_summary(
     code_err = main(["compiler", "build", str(tmp_path / "missing.c"), "--toolchain", "gcc", "--profile", "rv64gc"])
     capsys.readouterr()
     assert code_err == EXIT_ERROR
+
+
+def _patch_matrix_env(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cell_configs: dict[str, dict[str, object]],
+) -> None:
+    """Mock compiler, inspect, isa, and validate for deterministic matrix baseline tests."""
+    monkeypatch.setattr("openrv.compiler.runner.shutil.which", lambda name, path=None: f"/usr/bin/{name}")
+    monkeypatch.setattr("openrv.compiler.runner.probe_tool_version", lambda p, timeout=5.0: "mock 1.0")
+
+    def fake_run_tool(args, timeout=60.0):
+        out_path = Path(args[-1])
+        out_path.write_bytes(b"\x7fELF" + b"\x00" * 60)
+        return CommandResult(command=list(args), returncode=0, stdout="", stderr="")
+
+    def _cfg_for(path: Path) -> dict[str, object]:
+        for key, cfg in cell_configs.items():
+            if key in path.name:
+                return cfg
+        return next(iter(cell_configs.values()))
+
+    def fake_inspect(path: Path, search_path: str | None = None):
+        cfg = _cfg_for(Path(path))
+        return {
+            "schema_version": "1.0",
+            "command": "inspect",
+            "status": STATUS_SUCCESS,
+            "data": {"size_summary": {"text_bytes": cfg["text_bytes"]}},
+            "diagnostics": [],
+        }
+
+    def fake_isa(path: Path, search_path: str | None = None):
+        cfg = _cfg_for(Path(path))
+        vset = int(cfg.get("vset_count", 0))
+        rvv_total = int(cfg.get("rvv_insns", vset))
+        mnems = [{"mnemonic": "vsetivli", "count": vset}] if vset > 0 else []
+        return {
+            "schema_version": "1.0",
+            "openrv_version": "0.5.0",
+            "command": "isa",
+            "input": {"path": str(path)},
+            "status": STATUS_SUCCESS,
+            "data": {
+                "declared_attributes": {
+                    "available": True,
+                    "present": True,
+                    "parsed_arch": {"base_isa": "rv64i", "extension_names": ["i", "m", "a", "f", "d", "c", "v"]},
+                    "vector_attributes": {"declared_vector_present": True, "has_v_extension": True},
+                },
+                "observed_disassembly": {
+                    "available": True,
+                    "total_decoded_instructions": int(cfg.get("decoded_insns", 100)),
+                    "vector_summary": {
+                        "total_vector_instructions": rvv_total,
+                        "mnemonics": mnems,
+                    },
+                    "inferred_extension_names": [],
+                },
+            },
+            "diagnostics": [],
+        }
+
+    times = iter([int(cfg.get("elapsed_ns", 1_000_000)) for cfg in cell_configs.values()])
+    clock_state = {"now": 0}
+
+    def fake_clock() -> int:
+        # Each build calls perf_counter_ns twice: start and end.
+        if clock_state["now"] % 2 == 0:
+            clock_state["delta"] = next(times, 1_000_000)
+            clock_state["now"] += 1
+            return 0
+        clock_state["now"] += 1
+        return clock_state["delta"]
+
+    monkeypatch.setattr("openrv.compiler.runner.run_tool", fake_run_tool)
+    monkeypatch.setattr("openrv.compiler.runner.inspect_elf", fake_inspect)
+    monkeypatch.setattr("openrv.compiler.runner.analyze_isa", fake_isa)
+    monkeypatch.setattr(
+        "openrv.compiler.runner.validate_elf",
+        lambda path, profile_ref, search_path=None, strict=False: {
+            "schema_version": "1.0",
+            "command": "validate",
+            "status": STATUS_SUCCESS,
+            "data": {"result": "pass", "strict": strict, "summary": {"total": 5, "pass": 5, "fail": 0, "unknown": 0, "not_checked": 0}},
+            "diagnostics": [],
+        },
+    )
+    monkeypatch.setattr("openrv.compiler.runner.time.perf_counter_ns", fake_clock)
+
+
+def test_matrix_baseline_no_regression_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "k.c"
+    src.write_text("int k(void) { return 0; }\n", encoding="utf-8")
+    _patch_matrix_env(
+        monkeypatch,
+        cell_configs={
+            "rv64gc.": {"text_bytes": 100, "decoded_insns": 20, "rvv_insns": 4, "vset_count": 1, "elapsed_ns": 10_000_000},
+            "rv64gcv.": {"text_bytes": 100, "decoded_insns": 20, "rvv_insns": 5, "vset_count": 1, "elapsed_ns": 10_000_000},
+        },
+    )
+    env = run_matrix(
+        src,
+        profiles=["rv64gc", "rv64gcv"],
+        toolchains=["gcc"],
+        baseline="rv64gc",
+        fail_on_regression=True,
+    )
+    assert env["schema_version"] == "1.0"
+    assert env["status"] == STATUS_SUCCESS
+    assert env["data"]["has_regressions"] is False
+    assert env["data"]["baseline"]["resolved_id"] == "gcc-rv64gc"
+    assert len(env["data"]["baseline_deltas"]) == 1
+    delta = env["data"]["baseline_deltas"][0]
+    assert delta["code_size"]["delta"] == 0
+    assert delta["rvv_density_pct"]["delta"] == 5.0
+    assert delta["vset_count"]["delta"] == 0
+    assert delta["regressed"] is False
+
+
+def test_matrix_baseline_regression_warning_and_fail_on_regression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "k.c"
+    src.write_text("int k(void) { return 0; }\n", encoding="utf-8")
+    configs = {
+        "gcc-rv64gc.": {"text_bytes": 100, "decoded_insns": 20, "rvv_insns": 10, "vset_count": 1, "elapsed_ns": 10_000_000},
+        "gcc-rv64gcv.": {"text_bytes": 150, "decoded_insns": 20, "rvv_insns": 4, "vset_count": 3, "elapsed_ns": 30_000_000},
+    }
+
+    # Without --fail-on-regression -> exit 0 with warning diagnostic
+    _patch_matrix_env(monkeypatch, cell_configs=configs)
+    rc_warn = main(
+        [
+            "compiler", "matrix", str(src),
+            "--profiles", "rv64gc,rv64gcv",
+            "--toolchains", "gcc",
+            "--baseline", "rv64gc",
+            "--format", "json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert rc_warn == EXIT_SUCCESS
+    assert payload["schema_version"] == "1.0"
+    assert payload["data"]["has_regressions"] is True
+    assert payload["diagnostics"][0]["level"] == "warning"
+    assert payload["diagnostics"][0]["code"] == "matrix_regression_detected"
+    reg_metrics = {r["metric"] for r in payload["data"]["baseline_deltas"][0]["regressions"]}
+    assert reg_metrics == {"code_size_bytes", "compile_time_ms", "vset_count", "rvv_density_pct"}
+
+    # Verify text and summary formatting include Baseline Deltas
+    text_out = format_text(payload)
+    assert "Baseline Deltas (vs rv64gc):" in text_out
+    assert "[REGRESSION]" in text_out
+    summary_out = format_summary(payload)
+    assert "#### Baseline Deltas (vs `rv64gc`)" in summary_out
+    assert "| REGRESSION |" in summary_out
+
+    # With --fail-on-regression -> exit 1 with error diagnostic
+    _patch_matrix_env(monkeypatch, cell_configs=configs)
+    rc_fail = main(
+        [
+            "compiler", "matrix", str(src),
+            "--profiles", "rv64gc,rv64gcv",
+            "--toolchains", "gcc",
+            "--baseline", "rv64gc",
+            "--fail-on-regression",
+            "--format", "summary",
+        ]
+    )
+    out_fail = capsys.readouterr().out
+    assert rc_fail == EXIT_VALIDATION_FAILED
+    assert "### `rvkit compiler matrix` — VALIDATION_FAILED" in out_fail
+    assert "matrix_regression" in out_fail
+
+
+def test_matrix_baseline_not_found_returns_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src = tmp_path / "k.c"
+    src.write_text("int k(void) { return 0; }\n", encoding="utf-8")
+    _patch_matrix_env(
+        monkeypatch,
+        cell_configs={
+            "gcc-rv64gc": {"text_bytes": 100, "decoded_insns": 20, "rvv_insns": 0, "vset_count": 0, "elapsed_ns": 10_000_000},
+        },
+    )
+    rc = main(
+        [
+            "compiler", "matrix", str(src),
+            "--profiles", "rv64gc",
+            "--toolchains", "gcc",
+            "--baseline", "nonexistent",
+            "--format", "json",
+        ]
+    )
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert rc == EXIT_ERROR
+    assert payload["schema_version"] == "1.0"
+    assert payload["status"] == STATUS_ERROR
+    assert payload["diagnostics"][0]["code"] == "baseline_not_found"
