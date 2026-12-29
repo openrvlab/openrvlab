@@ -169,6 +169,14 @@ def format_isa_text(envelope: dict[str, Any]) -> str:
             if vec_attr.get("other_vector_extensions"):
                 parts.append("other=" + ",".join(vec_attr["other_vector_extensions"]))
             lines.append(f"  RVV declared:       {'; '.join(parts)}")
+        vendor_vec = vec_attr.get("vendor_vector_extensions") or []
+        if vendor_vec:
+            label = (
+                "draft RVV 0.7.1, NOT RVV 1.0"
+                if vec_attr.get("draft_rvv_0p7_detected")
+                else "vendor/non-standard, NOT RVV 1.0"
+            )
+            lines.append(f"  Vendor vector exts: {', '.join(vendor_vec)} ({label})")
 
     lines.extend(["", "B. Statically Observed Disassembly Usage (not a runtime trace):"])
     if not observed.get("available"):
