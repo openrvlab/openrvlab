@@ -119,6 +119,42 @@ def format_inspect_text(envelope: dict[str, Any]) -> str:
             for entry in raw_list:
                 lines.append(f"  {entry}")
 
+    linker_hints = data.get("linker_hints") or []
+    if linker_hints:
+        lines.extend(["", "Linker Hints:"])
+        for hint in linker_hints:
+            ver = f" {hint['version']}" if hint.get("version") else ""
+            lines.append(f"  {hint.get('name')}{ver} ({hint.get('source')})")
+
+    dwarf_producer = data.get("dwarf_producer")
+    if isinstance(dwarf_producer, dict):
+        lines.extend(["", "DWARF Producer (DW_AT_producer):"])
+        if dwarf_producer.get("present"):
+            for entry in dwarf_producer.get("producers") or []:
+                lines.append(f"  {entry}")
+            flags = dwarf_producer.get("producer_flags") or {}
+            parts = []
+            for key in ("march", "mabi", "mcpu", "opt_level"):
+                if flags.get(key):
+                    parts.append(f"{key}={flags[key]}")
+            if flags.get("vectorize_flags"):
+                parts.append("vectorize=" + ",".join(flags["vectorize_flags"]))
+            if parts:
+                lines.append(f"  Parsed flags: {', '.join(parts)}")
+        else:
+            lines.append(
+                f"  Status: {dwarf_producer.get('status', 'not_checked')} (producer_flags: null)"
+            )
+
+    notes = data.get("notes") or {}
+    if notes.get("present"):
+        lines.extend(["", "ELF Notes:"])
+        if notes.get("build_id"):
+            lines.append(f"  Build ID: {notes['build_id']}")
+        abi_tag = notes.get("abi_tag")
+        if isinstance(abi_tag, dict):
+            lines.append(f"  ABI Tag:  OS={abi_tag.get('os')}, ABI={abi_tag.get('abi')}")
+
     lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
     return "\n".join(lines)
 

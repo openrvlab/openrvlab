@@ -48,6 +48,62 @@ def test_format_text_inspect_omits_producer_when_absent() -> None:
     assert "Producer (.comment):" not in out
 
 
+def test_format_text_inspect_shows_dwarf_notes_and_linker_hints() -> None:
+    env = {
+        "schema_version": "1.0",
+        "openrv_version": "0.4.0",
+        "command": "inspect",
+        "input": {"path": "app.elf"},
+        "status": "success",
+        "data": {
+            "backend": {},
+            "file_size_bytes": 1024,
+            "header": {},
+            "size_summary": {},
+            "producer": {"present": True, "raw_strings": ["Linker: LLD 18.1.3"]},
+            "linker_hints": [{"name": "ld.lld", "version": "18.1.3", "source": "elf_comment_section", "raw": "Linker: LLD 18.1.3"}],
+            "dwarf_producer": {
+                "present": True,
+                "status": "found",
+                "producers": ["Ubuntu clang version 18.1.3 -march=rv64gc -mabi=lp64d -O2"],
+                "producer_flags": {
+                    "march": "rv64gc",
+                    "mabi": "lp64d",
+                    "mcpu": None,
+                    "opt_level": "-O2",
+                    "vectorize_flags": [],
+                },
+            },
+            "notes": {
+                "present": True,
+                "build_id": "deadbeef",
+                "abi_tag": {"os": "Linux", "abi": "3.2.0"},
+            },
+            "sections": [],
+            "segments": [],
+            "symbols": {"count": 0},
+            "relocations": {"count": 0},
+        },
+        "diagnostics": [],
+    }
+    out = format_text(env)
+    assert "Linker Hints:" in out
+    assert "ld.lld 18.1.3 (elf_comment_section)" in out
+    assert "DWARF Producer (DW_AT_producer):" in out
+    assert "march=rv64gc, mabi=lp64d, opt_level=-O2" in out
+    assert "ELF Notes:" in out
+    assert "Build ID: deadbeef" in out
+    assert "ABI Tag:  OS=Linux, ABI=3.2.0" in out
+
+
+def test_format_text_inspect_shows_not_checked_dwarf_producer() -> None:
+    env = inspect_elf(FIXTURES / "rv64gc.elf")
+    out = format_text(env)
+    assert "DWARF Producer (DW_AT_producer):" in out
+    assert "Status: not_checked (producer_flags: null)" in out
+    assert "Build ID: ea2f4eb9ecf4d4582909daa01fd534308681faa4" in out
+
+
 def test_format_text_isa_separates_declared_and_observed() -> None:
     env = analyze_isa(FIXTURES / "rv64gc.elf")
     out = format_text(env)
