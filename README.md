@@ -114,7 +114,7 @@ Check out [CONTRIBUTING.md](CONTRIBUTING.md) for our branch/PR workflow and test
 - [Cloud-V physical RISC-V validation](docs/hardware/cloud-v-validation.md)
 - [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
 - [Changelog](CHANGELOG.md)
-- [Release notes (0.4.0)](docs/releases/v0.4.0.md)
+- [Release notes (0.4.0)](docs/releases/0.4.0/0.4.0.md)
 - [Release notes (0.3.1)](docs/releases/0.3.1/0.3.1.md)
 - [Release notes (0.3.0)](docs/releases/0.3.0/0.3.0.md)
 - [Release notes (0.2.0)](docs/releases/0.2.0/0.2.0.md)
