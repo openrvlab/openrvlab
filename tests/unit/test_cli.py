@@ -80,7 +80,17 @@ def test_cli_validate_list_profiles_text_and_json(capsys: pytest.CaptureFixture[
     code_text = main(["validate", "--list-profiles"])
     out_text = capsys.readouterr().out
     assert code_text == EXIT_SUCCESS
-    for name in ("orange-pi-rv2", "qemu-riscv64-virt", "rv32imac", "rv64gc", "rv64gc_zba_zbb", "rv64gcv"):
+    for name in (
+        "banana-pi-f3",
+        "orange-pi-rv2",
+        "qemu-riscv64-virt",
+        "rv32imac",
+        "rv64gc",
+        "rv64gc_zba_zbb",
+        "rv64gcv",
+        "rva23-baseline",
+        "visionfive2",
+    ):
         assert name in out_text
 
     code_json = main(["validate", "--list-profiles", "--format", "json"])
@@ -92,7 +102,17 @@ def test_cli_validate_list_profiles_text_and_json(capsys: pytest.CaptureFixture[
     assert payload["input"] == {"path": None}
     assert payload["status"] == "success"
     names = {p["name"] for p in payload["data"]["profiles"]}
-    assert {"orange-pi-rv2", "qemu-riscv64-virt", "rv64gc", "rv64gcv", "rv64gc_zba_zbb", "rv32imac"}.issubset(names)
+    assert {
+        "banana-pi-f3",
+        "orange-pi-rv2",
+        "qemu-riscv64-virt",
+        "rv64gc",
+        "rv64gcv",
+        "rv64gc_zba_zbb",
+        "rv32imac",
+        "rva23-baseline",
+        "visionfive2",
+    }.issubset(names)
 
 
 def test_cli_validate_requires_file_and_profile_without_list_flag() -> None:

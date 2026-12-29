@@ -109,3 +109,43 @@ def test_validate_rv64gcv_against_orange_pi_rv2_reports_missing_bitmanip() -> No
     assert by_id["ext.required.v"] == "pass"
     assert by_id["ext.required.zba"] == "fail"
     assert by_id["ext.required.zbb"] == "fail"
+
+
+def test_validate_rv64gcv_against_banana_pi_f3() -> None:
+    env = validate_elf(FIXTURES / "rv64gcv.elf", "banana-pi-f3")
+    assert env["schema_version"] == "1.0"
+    assert env["status"] == STATUS_VALIDATION_FAILED
+    by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
+    assert by_id["elf.class"] == "pass"
+    assert by_id["elf.abi"] == "pass"
+    assert by_id["ext.required.v"] == "pass"
+    assert by_id["ext.required.zba"] == "fail"
+    assert by_id["ext.required.zbb"] == "fail"
+
+
+def test_validate_against_visionfive2_disallows_rvv_and_requires_bitmanip() -> None:
+    env_gcv = validate_elf(FIXTURES / "rv64gcv.elf", "visionfive2")
+    assert env_gcv["schema_version"] == "1.0"
+    assert env_gcv["status"] == STATUS_VALIDATION_FAILED
+    by_id_gcv = {c["id"]: c["status"] for c in env_gcv["data"]["checks"]}
+    assert by_id_gcv["ext.disallowed.v"] == "fail"
+
+    env_gc = validate_elf(FIXTURES / "rv64gc.elf", "visionfive2")
+    assert env_gc["schema_version"] == "1.0"
+    assert env_gc["status"] == STATUS_VALIDATION_FAILED
+    by_id_gc = {c["id"]: c["status"] for c in env_gc["data"]["checks"]}
+    assert by_id_gc["ext.disallowed.v"] == "pass"
+    assert by_id_gc["ext.required.zba"] == "fail"
+    assert by_id_gc["ext.required.zbb"] == "fail"
+
+
+def test_validate_rv64gcv_against_rva23_baseline() -> None:
+    env = validate_elf(FIXTURES / "rv64gcv.elf", "rva23-baseline")
+    assert env["schema_version"] == "1.0"
+    assert env["status"] == STATUS_VALIDATION_FAILED
+    by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
+    assert by_id["ext.required.v"] == "pass"
+    assert by_id["ext.required.h"] == "fail"
+    assert by_id["ext.required.zba"] == "fail"
+    assert by_id["ext.required.zbb"] == "fail"
+    assert by_id["ext.required.zbs"] == "fail"

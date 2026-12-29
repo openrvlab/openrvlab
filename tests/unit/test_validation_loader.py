@@ -14,6 +14,9 @@ def test_list_builtin_profiles() -> None:
     assert "rv64gc_zba_zbb" in profiles
     assert "orange-pi-rv2" in profiles
     assert "qemu-riscv64-virt" in profiles
+    assert "banana-pi-f3" in profiles
+    assert "visionfive2" in profiles
+    assert "rva23-baseline" in profiles
 
 
 def test_load_builtin_profile_rv64gc() -> None:
@@ -75,6 +78,40 @@ def test_load_builtin_profile_qemu_riscv64_virt() -> None:
     assert "emulated" in profile["notes"].lower()
 
 
+def test_load_builtin_profile_banana_pi_f3() -> None:
+    profile, source, err = load_profile("banana-pi-f3")
+    assert err is None
+    assert source == "builtin:banana-pi-f3"
+    assert profile is not None
+    assert profile["schema_version"] == "1.0"
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert {"v", "zba", "zbb"}.issubset(set(profile["expectations"]["required_extensions"]))
+
+
+def test_load_builtin_profile_visionfive2() -> None:
+    profile, source, err = load_profile("visionfive2")
+    assert err is None
+    assert source == "builtin:visionfive2"
+    assert profile is not None
+    assert profile["schema_version"] == "1.0"
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert {"zba", "zbb"}.issubset(set(profile["expectations"]["required_extensions"]))
+    assert "v" in profile["expectations"]["disallowed_extensions"]
+
+
+def test_load_builtin_profile_rva23_baseline() -> None:
+    profile, source, err = load_profile("rva23-baseline")
+    assert err is None
+    assert source == "builtin:rva23-baseline"
+    assert profile is not None
+    assert profile["schema_version"] == "1.0"
+    assert profile["expectations"]["elf_class"] == "ELF64"
+    assert profile["expectations"]["abi"] == "lp64d"
+    assert {"v", "h", "zba", "zbb", "zbs"}.issubset(set(profile["expectations"]["required_extensions"]))
+
+
 def test_list_builtin_profile_details() -> None:
     from openrv.validation.loader import list_builtin_profile_details
 
@@ -82,6 +119,9 @@ def test_list_builtin_profile_details() -> None:
     names = [d["name"] for d in details]
     assert "orange-pi-rv2" in names
     assert "qemu-riscv64-virt" in names
+    assert "banana-pi-f3" in names
+    assert "visionfive2" in names
+    assert "rva23-baseline" in names
     assert all(d["source"].startswith("builtin:") for d in details)
     assert all(d["description"] for d in details)
 
