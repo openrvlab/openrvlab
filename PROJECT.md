@@ -1,12 +1,11 @@
 # OpenRV Lab --- Project Overview
 
-**Project status:** Proposed / early development\
+**Project status:** Active development (current release: `v0.4.0`)\
 **Working name:** OpenRV Lab\
-**Initial release target:** 0.1.0 --- RISC-V Binary Intelligence\
+**Initial release target:** `0.1.0` --- RISC-V Binary Intelligence (shipped); **Current release:** `v0.4.0` (`195/195` pytest tests passing)\
 **Project model:** Founder-led, open-source engineering toolkit\
-**Primary platform:** Linux; initial hardware reference: Orange Pi RV2\
-**License:** Apache License 2.0 (proposed; confirm dependency and asset
-compatibility)
+**Primary platform:** Linux; initial hardware reference: Orange Pi RV2 (physical validation pending) + verified Cloud-V native CI boards (`banana-pi-f3`, `starfive-visionfive-2-v1.3b`; `milkv-jupiter2` configured for RVA23)\
+**License:** Apache License 2.0
 
 > Explore. Analyze. Optimize. Validate.
 
@@ -135,58 +134,69 @@ Representative workflows:
 
 ## 5. Product scope and modules
 
-The command-line interface is initially exposed through a single
-`openrv` command.
+The command-line interface is exposed through a single `rvkit` command
+(`openrv` was the initial working name in the original proposal; the
+Python package namespace remains `src/openrv/`).
 
   -----------------------------------------------------------------------
-  Module                  Responsibility          Planned priority
+  Module                  Responsibility          Status / priority
   ----------------------- ----------------------- -----------------------
-  `rv-inspect`            ELF metadata, sections, P0
+  `rv-inspect`            ELF metadata, sections, **Shipped** (P0)
                           segments, symbols,      
                           relocations, sizes,     
-                          disassembly             
+                          `.comment` producer     
+                          metadata                
 
-  `rv-isa`                Declared architecture   P0
+  `rv-isa`                Declared architecture   **Shipped** (P0)
                           attributes and          
                           statically observed     
                           instruction usage       
+                          (RVV 1.0, vendor/draft  
+                          RVV 0.7.1 separation)   
 
-  `rv-validate`           Checks against explicit P0
+  `rv-validate`           Checks against explicit **Shipped** (P0)
                           architecture, ABI, and  
                           tool availability       
-                          profiles                
+                          profiles (`--strict`,   
+                          `--format summary`)     
 
-  `rv-bench`              Repeated workload       P1
+  `rv-bench`              Repeated workload       **Shipped** (P1)
                           execution and benchmark 
-                          metadata                
+                          metadata (`native` vs.  
+                          `emulated`)             
 
-  `rv-compare`            Compare binary metadata P1 / follow-up
-                          and benchmark reports   
+  `rv-compare`            Compare `inspect`,      **Shipped** (P1)
+                          `isa`, and `bench`      
+                          JSON reports            
 
-  `rv-compiler`           LLVM and compiler       P2
-                          workflow integrations   
+  `rv-compiler`           DWARF/linker metadata,  **Planned (`v0.5.0`)**
+                          LLVM/GCC build & matrix (P2)
+                          wrappers, optional MLIR 
+                          integration             
 
-  `rv-runtime`            Interpreter, profiling, Research / P3
-                          and JIT experiments     
+  `rv-runtime`            Interpreter, profiling, **Planned / Research
+                          and JIT experiments     (`v0.6.0`)** (P3)
   -----------------------------------------------------------------------
 
-The first public milestone prioritizes `rv-inspect`, `rv-isa`, and
-`rv-validate`. Benchmark functionality is included only to the extent
-that it can be implemented and tested reliably; advanced comparison and
-compiler features may follow in later releases.
+The `rv-inspect`, `rv-isa`, `rv-validate`, `rv-bench`, and `rv-compare`
+modules are shipped and covered by automated unit, integration, and
+regression tests. Compiler workflow integration (`rv-compiler`) is
+planned for `v0.5.0`, and runtime/JIT experiments (`rv-runtime`) are
+planned as isolated research work in `v0.6.0`.
 
 ## 6. Proposed user interface
 
-Illustrative commands (final flags and behavior must be documented by
-the implementation):
+Core CLI commands (see `docs/cli-reference/commands.md` for full flags
+and schema details):
 
 ``` bash
-openrv inspect application.elf
-openrv inspect application.elf --format json
-openrv isa application.elf
-openrv validate application.elf --profile rv64gc
-openrv bench ./benchmark --iterations 100
-openrv compare baseline.json candidate.json
+rvkit inspect application.elf
+rvkit inspect application.elf --format json
+rvkit isa application.elf
+rvkit validate application.elf --profile rv64gc
+rvkit validate application.elf --profile banana-pi-f3 --strict --format summary
+rvkit bench ./benchmark --warmup 1 --runs 5 --format json
+rvkit compare baseline.json candidate.json --format summary
 ```
 
 CLI design requirements:
@@ -341,32 +351,53 @@ permissions, ABI requirements, and instruction-cache synchronization.
 
 Roadmap milestones are capability goals, not fixed delivery promises.
 
-### 0.1.0 --- RISC-V Binary Intelligence
+### 0.1.0 --- RISC-V Binary Intelligence (Complete)
 
--   ELF inspection.
--   ISA attribute and instruction-usage analysis.
--   Initial target-profile validation.
--   JSON and terminal reporting.
+-   ELF inspection (`rvkit inspect`).
+-   ISA attribute and instruction-usage analysis (`rvkit isa`).
+-   Initial target-profile validation (`rvkit validate`).
+-   JSON (`schema_version: "1.0"`) and terminal reporting.
 -   Tests, documentation, and a reproducible demo.
 
-### 0.2 --- Compiler workflow integration
+### 0.2.0 --- RVV 1.0, producer metadata, and report comparison (Complete)
 
--   Improve compiler/toolchain metadata capture.
--   Add supported LLVM/GCC workflow integrations.
--   Explore MLIR integration where it adds a distinct capability.
--   Add regression fixtures for compiler-generated output.
+-   RVV 1.0 (`v`, `zve*`, `zvl*`) ISA attribute and disassembly analysis.
+-   `.comment` compiler/producer metadata extraction in `rvkit inspect`.
+-   `rv64gcv` and `rv64gc_zba_zbb` built-in profiles and custom profile guide.
+-   Deterministic `rvkit compare` diffs for `inspect` and `isa` JSON reports.
 
-### 0.3 --- Hardware and profile expansion
+### 0.3.0 / 0.3.1 --- Hardware and profile expansion (Complete)
 
--   Add more documented RISC-V hardware and emulator profiles.
--   Improve cross-platform benchmark metadata.
--   Add reproducible hardware validation workflows.
+-   Built-in hardware and emulator profiles (`orange-pi-rv2`, `qemu-riscv64-virt`,
+    `banana-pi-f3`, `visionfive2`, `rva23-baseline`) and `--list-profiles`.
+-   Reproducible `rvkit bench` runner with warmups, summary stats, and
+    `native` vs. `emulated` metadata, plus `bench` report diffs in `rvkit compare`.
+-   Reproducible validation workflow (`scripts/validate_env.sh`), structured
+    `validation-reports/` hub, and Cloud-V native RISC-V CI workflow.
 
-### 0.4 --- Runtime and research experiments
+### 0.4.0 --- Board profiles, vendor ISA hardening, and CI polish (Complete)
 
--   Prototype profiling or interpretation capabilities.
--   Investigate MLIR/LLVM-based code generation.
--   Explore native RISC-V JIT requirements and feasibility.
+-   Built-in `banana-pi-f3`, `visionfive2`, and `rva23-baseline` profiles (PR #38).
+-   Vendor extension & draft RVV 0.7.1 (`XTheadVector`) parsing hardening (PR #39).
+-   Real-hardware `rvkit compare` regression tests using archived Cloud-V reports (PR #38).
+-   Compact Markdown `--format summary` output and `--strict` CI-gating mode (PR #40).
+-   Cloud-V CI expansion (`milkv-jupiter2` RVA23 runner + `$GITHUB_STEP_SUMMARY`) and
+    `v0.4.0` release docs (PR #41, PR #42).
+
+### v0.5.0 --- Compiler workflow integration (`rv-compiler`, Planned)
+
+-   Deepen compiler and linker metadata capture (DWARF `DW_AT_producer`,
+    `.note.gnu.build-id`, `.note.ABI-tag`, linker producer hints).
+-   Add `rvkit compiler detect`, `build`, and `matrix` wrappers for GCC/LLVM.
+-   Add optional MLIR-to-RISC-V lowering integration helper (`integrations/mlir/`).
+-   Add GCC vs. Clang regression fixtures across target profiles and flags.
+
+### v0.6.0 --- Runtime and research experiments (`rv-runtime`, Planned)
+
+-   Prototype lightweight profiling wrapper and minimal RV64I/RV64IM interpreter
+    isolated under `src/openrv/runtime/`.
+-   Investigate MLIR/LLVM-based codegen vs. GCC on physical RVV 1.0 hardware.
+-   Conduct native RISC-V JIT feasibility study (`W^X`, icache flush, `lp64d` ABI).
 -   Keep experimental runtime components separate from stable core
     functionality.
 
