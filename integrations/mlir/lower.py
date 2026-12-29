@@ -39,6 +39,21 @@ DEFAULT_PASS_PIPELINE: tuple[str, ...] = (
     "--reconcile-unrealized-casts",
 )
 
+VECTOR_PASS_PIPELINE: tuple[str, ...] = (
+    "--convert-linalg-to-affine-loops",
+    "--affine-super-vectorize=virtual-vector-size=4",
+    "--lower-affine",
+    "--convert-vector-to-scf",
+    "--convert-vector-to-llvm",
+    "--convert-scf-to-cf",
+    "--convert-math-to-llvm",
+    "--convert-arith-to-llvm",
+    "--convert-func-to-llvm",
+    "--finalize-memref-to-llvm",
+    "--convert-cf-to-llvm",
+    "--reconcile-unrealized-casts",
+)
+
 
 def _extract_version(text: str) -> str | None:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -173,6 +188,8 @@ def lower_mlir(
     arch: str = "riscv64",
     mattr: str = "+v",
     emit: str = "asm",
+    enable_vector: bool = False,
+    pipeline_name: str | None = None,
     pass_pipeline: tuple[str, ...] | list[str] | None = None,
     search_path: str | None = None,
     timeout: float = 60.0,
@@ -185,6 +202,18 @@ def lower_mlir(
         return {
             "status": "error",
             "error": f"Unsupported emit mode '{emit}' (expected 'asm' or 'obj').",
+            "missing_tools": [],
+            "tools": {},
+            "stages": [],
+            "output_path": None,
+        }
+
+    use_vector = enable_vector or (pipeline_name == "linalg-to-vector")
+    resolved_pipeline_name = "linalg-to-vector" if use_vector else "scalar"
+    if pipeline_name is not None and pipeline_name not in ("scalar", "linalg-to-vector"):
+        return {
+            "status": "error",
+            "error": f"Unsupported pipeline '{pipeline_name}' (expected 'scalar' or 'linalg-to-vector').",
             "missing_tools": [],
             "tools": {},
             "stages": [],
@@ -214,7 +243,12 @@ def lower_mlir(
             "output_path": None,
         }
 
-    pipeline = tuple(pass_pipeline) if pass_pipeline is not None else DEFAULT_PASS_PIPELINE
+    if pass_pipeline is not None:
+        pipeline = tuple(pass_pipeline)
+    elif use_vector:
+        pipeline = VECTOR_PASS_PIPELINE
+    else:
+        pipeline = DEFAULT_PASS_PIPELINE
     stages: list[dict[str, Any]] = []
 
     with tempfile.TemporaryDirectory(prefix="openrv-mlir-") as tmp:
@@ -262,6 +296,8 @@ def lower_mlir(
         "arch": arch,
         "mattr": mattr,
         "emit": emit,
+        "pipeline": resolved_pipeline_name,
+        "enable_vector": use_vector,
     }
 
 
@@ -275,6 +311,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--arch", default="riscv64", help="Target arch for llc (default: riscv64).")
     parser.add_argument("--mattr", default="+v", help="Target feature attributes for llc (default: +v).")
     parser.add_argument("--emit", choices=("asm", "obj"), default="asm", help="Output format (default: asm).")
+    parser.add_argument(
+        "--enable-vector",
+        action="store_true",
+        help="Use the vectorizing linalg-to-vector pass pipeline (affine-super-vectorize).",
+    )
+    parser.add_argument(
+        "--pipeline",
+        choices=("scalar", "linalg-to-vector"),
+        default=None,
+        help="Lowering pipeline preset (default: scalar).",
+    )
     parser.add_argument("--timeout", type=float, default=60.0, help="Per-stage timeout in seconds.")
     parser.add_argument("--format", choices=("text", "json"), default="text", help="Output format.")
     args = parser.parse_args(argv)
@@ -285,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
         arch=args.arch,
         mattr=args.mattr,
         emit=args.emit,
+        enable_vector=args.enable_vector,
+        pipeline_name=args.pipeline,
         timeout=args.timeout,
     )
 

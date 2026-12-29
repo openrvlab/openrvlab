@@ -289,6 +289,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional directory to retain compiled ELFs and ISA JSON reports.",
     )
     comp_matrix.add_argument(
+        "--baseline",
+        dest="baseline",
+        default=None,
+        help="Baseline profile name or cell ID (e.g. rv64gc or gcc-rv64gc) for delta reporting.",
+    )
+    comp_matrix.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        dest="fail_on_regression",
+        help="Exit with code 1 if any candidate regresses beyond thresholds relative to --baseline.",
+    )
+    comp_matrix.add_argument(
+        "--max-code-size-regression-pct",
+        type=float,
+        default=10.0,
+        help="Maximum allowed .text size increase percentage vs baseline (default: 10.0).",
+    )
+    comp_matrix.add_argument(
+        "--max-compile-time-regression-pct",
+        type=float,
+        default=50.0,
+        help="Maximum allowed compile-time increase percentage vs baseline (default: 50.0).",
+    )
+    comp_matrix.add_argument(
+        "--max-vset-increase",
+        type=int,
+        default=0,
+        help="Maximum allowed increase in vset* instruction count vs baseline (default: 0).",
+    )
+    comp_matrix.add_argument(
         "--timeout",
         type=float,
         default=60.0,
@@ -490,6 +520,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 opt_level=args.opt_level,
                 debug=args.debug,
                 output_dir=args.output_dir,
+                baseline=args.baseline,
+                fail_on_regression=args.fail_on_regression,
+                max_code_size_regression_pct=args.max_code_size_regression_pct,
+                max_compile_time_regression_pct=args.max_compile_time_regression_pct,
+                max_vset_increase=args.max_vset_increase,
                 search_path=search_path,
                 timeout=args.timeout,
             )

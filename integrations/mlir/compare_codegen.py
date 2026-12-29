@@ -98,14 +98,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="openrv-codegen-") as tmp:
         tmp_dir = Path(tmp)
 
-        # 1. MLIR (default linalg-to-loops -> LLVM dialect -> LLVM IR -> llc -march=riscv64 -mattr=+v)
+        # 1. MLIR scalar (default linalg-to-loops -> LLVM dialect -> LLVM IR -> llc -march=riscv64 -mattr=+v)
         mlir_obj = tmp_dir / "vec_add_mlir.o"
         mlir_res = lower_mlir(VEC_ADD_MLIR, mlir_obj, arch="riscv64", mattr="+v", emit="obj")
         if mlir_res["status"] == "success":
             compile_ms = round(sum(s["elapsed_ms"] for s in mlir_res["stages"]), 2)
             results["targets"].append(
                 {
-                    "name": "MLIR (linalg-to-loops + llc -mattr=+v)",
+                    "name": "MLIR scalar (linalg-to-loops + llc -mattr=+v)",
                     "toolchain": mlir_res["tools"]["llc"]["version"],
                     "compile_ms": compile_ms,
                     "metrics": _analyze_obj(mlir_obj, rvkit_bin=rvkit_bin),
@@ -113,7 +113,29 @@ def main() -> int:
                 }
             )
 
-        # 2. GCC -O3 -march=rv64gcv -mabi=lp64d
+        # 2. MLIR vectorized (linalg-to-vector -> LLVM dialect -> LLVM IR -> llc -march=riscv64 -mattr=+v)
+        mlir_vec_obj = tmp_dir / "vec_add_mlir_vec.o"
+        mlir_vec_res = lower_mlir(
+            VEC_ADD_MLIR,
+            mlir_vec_obj,
+            arch="riscv64",
+            mattr="+v",
+            emit="obj",
+            enable_vector=True,
+        )
+        if mlir_vec_res["status"] == "success":
+            compile_ms = round(sum(s["elapsed_ms"] for s in mlir_vec_res["stages"]), 2)
+            results["targets"].append(
+                {
+                    "name": "MLIR vectorized (linalg-to-vector + llc -mattr=+v)",
+                    "toolchain": mlir_vec_res["tools"]["llc"]["version"],
+                    "compile_ms": compile_ms,
+                    "metrics": _analyze_obj(mlir_vec_obj, rvkit_bin=rvkit_bin),
+                    "disasm": _objdump_text(mlir_vec_obj),
+                }
+            )
+
+        # 3. GCC -O3 -march=rv64gcv -mabi=lp64d
         if gcc:
             gcc_obj = tmp_dir / "vec_add_gcc.o"
             ver_proc, _ = _run_cmd([gcc, "--version"])
@@ -131,7 +153,7 @@ def main() -> int:
                     }
                 )
 
-        # 3. Clang -O3 --target=riscv64-linux-gnu -march=rv64gcv -mabi=lp64d
+        # 4. Clang -O3 --target=riscv64-linux-gnu -march=rv64gcv -mabi=lp64d
         if clang:
             clang_obj = tmp_dir / "vec_add_clang.o"
             ver_proc, _ = _run_cmd([clang, "--version"])

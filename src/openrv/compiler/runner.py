@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from openrv.binary.inspector import inspect_elf
 from openrv.compare.engine import compare_reports
 from openrv.compiler.flags import derive_compiler_flags
 from openrv.core.models import (
@@ -244,6 +245,211 @@ def build_source(
     )
 
 
+_VSET_MNEMONICS = frozenset({"vsetvli", "vsetivli", "vsetvl"})
+
+
+def _extract_cell_metrics(
+    *,
+    compiled: bool,
+    out_elf: Path,
+    isa_env: dict[str, Any] | None,
+    elapsed_ms: float | None,
+    search_path: str | None,
+) -> dict[str, Any]:
+    code_size_bytes: int | None = None
+    if compiled and out_elf.exists():
+        inspect_env = inspect_elf(out_elf, search_path=search_path)
+        if inspect_env.get("status") == STATUS_SUCCESS:
+            raw_text = ((inspect_env.get("data") or {}).get("size_summary") or {}).get("text_bytes")
+            if isinstance(raw_text, int):
+                code_size_bytes = raw_text
+
+    decoded_insns: int | None = None
+    rvv_insns: int | None = None
+    rvv_density_pct: float | None = None
+    vset_count: int | None = None
+
+    if isinstance(isa_env, dict) and isa_env.get("status") == STATUS_SUCCESS:
+        obs = (isa_env.get("data") or {}).get("observed_disassembly") or {}
+        raw_total = obs.get("total_decoded_instructions")
+        if isinstance(raw_total, int):
+            decoded_insns = raw_total
+        vec_summary = obs.get("vector_summary")
+        if isinstance(vec_summary, dict):
+            raw_vec = vec_summary.get("total_vector_instructions")
+            if isinstance(raw_vec, int):
+                rvv_insns = raw_vec
+                if decoded_insns is not None and decoded_insns > 0:
+                    rvv_density_pct = round((rvv_insns / decoded_insns) * 100.0, 2)
+            vset_count = sum(
+                int(item.get("count") or 0)
+                for item in (vec_summary.get("mnemonics") or [])
+                if isinstance(item, dict) and item.get("mnemonic") in _VSET_MNEMONICS
+            )
+
+    return {
+        "code_size_bytes": code_size_bytes,
+        "decoded_insns": decoded_insns,
+        "rvv_insns": rvv_insns,
+        "rvv_density_pct": rvv_density_pct,
+        "vset_count": vset_count,
+        "elapsed_ms": elapsed_ms,
+    }
+
+
+def _metric_delta(
+    baseline_val: int | float | None,
+    candidate_val: int | float | None,
+    *,
+    include_pct: bool = False,
+) -> dict[str, Any]:
+    delta: int | float | None = None
+    pct: float | None = None
+    if baseline_val is not None and candidate_val is not None:
+        raw_delta = candidate_val - baseline_val
+        delta = round(raw_delta, 4) if isinstance(raw_delta, float) else raw_delta
+        if include_pct and baseline_val > 0:
+            pct = round((raw_delta / baseline_val) * 100.0, 2)
+    entry: dict[str, Any] = {
+        "baseline": baseline_val,
+        "candidate": candidate_val,
+        "delta": delta,
+    }
+    if include_pct:
+        entry["percent_change"] = pct
+    return entry
+
+
+def _resolve_baseline_cell(
+    cells: list[dict[str, Any]],
+    candidate: dict[str, Any],
+    baseline: str,
+) -> dict[str, Any] | None:
+    by_id = [c for c in cells if c["id"] == baseline]
+    if by_id:
+        return by_id[0]
+    same_tc = [c for c in cells if c["profile"] == baseline and c["toolchain"] == candidate["toolchain"]]
+    if same_tc:
+        return same_tc[0]
+    by_profile = [c for c in cells if c["profile"] == baseline]
+    return by_profile[0] if by_profile else None
+
+
+def _compute_baseline_deltas(
+    cells: list[dict[str, Any]],
+    *,
+    baseline: str,
+    max_code_size_regression_pct: float,
+    max_compile_time_regression_pct: float,
+    max_vset_increase: int,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], bool]:
+    primary_match = next(
+        (c for c in cells if c["id"] == baseline or c["profile"] == baseline),
+        None,
+    )
+    if primary_match is None:
+        return None, [], False
+
+    deltas: list[dict[str, Any]] = []
+    has_regressions = False
+
+    for cand in cells:
+        base_cell = _resolve_baseline_cell(cells, cand, baseline)
+        if base_cell is None or cand["id"] == base_cell["id"]:
+            continue
+
+        bm = base_cell.get("metrics") or {}
+        cm = cand.get("metrics") or {}
+        code_size = _metric_delta(bm.get("code_size_bytes"), cm.get("code_size_bytes"), include_pct=True)
+        rvv_density = _metric_delta(bm.get("rvv_density_pct"), cm.get("rvv_density_pct"))
+        vset = _metric_delta(bm.get("vset_count"), cm.get("vset_count"))
+        compile_time = _metric_delta(bm.get("elapsed_ms"), cm.get("elapsed_ms"), include_pct=True)
+
+        regressions: list[dict[str, Any]] = []
+        if code_size["percent_change"] is not None and code_size["percent_change"] > max_code_size_regression_pct:
+            regressions.append(
+                {
+                    "metric": "code_size_bytes",
+                    "reason": (
+                        f"code size increased by {code_size['percent_change']}% "
+                        f"(threshold: {max_code_size_regression_pct}%)"
+                    ),
+                    "baseline": code_size["baseline"],
+                    "candidate": code_size["candidate"],
+                    "delta": code_size["delta"],
+                    "threshold": max_code_size_regression_pct,
+                }
+            )
+        if compile_time["percent_change"] is not None and compile_time["percent_change"] > max_compile_time_regression_pct:
+            regressions.append(
+                {
+                    "metric": "compile_time_ms",
+                    "reason": (
+                        f"compile time increased by {compile_time['percent_change']}% "
+                        f"(threshold: {max_compile_time_regression_pct}%)"
+                    ),
+                    "baseline": compile_time["baseline"],
+                    "candidate": compile_time["candidate"],
+                    "delta": compile_time["delta"],
+                    "threshold": max_compile_time_regression_pct,
+                }
+            )
+        if vset["delta"] is not None and vset["delta"] > max_vset_increase:
+            regressions.append(
+                {
+                    "metric": "vset_count",
+                    "reason": (
+                        f"vset* count increased by {vset['delta']} "
+                        f"(threshold: {max_vset_increase})"
+                    ),
+                    "baseline": vset["baseline"],
+                    "candidate": vset["candidate"],
+                    "delta": vset["delta"],
+                    "threshold": max_vset_increase,
+                }
+            )
+        if (
+            rvv_density["baseline"] is not None
+            and rvv_density["baseline"] > 0
+            and rvv_density["delta"] is not None
+            and rvv_density["delta"] < 0
+        ):
+            regressions.append(
+                {
+                    "metric": "rvv_density_pct",
+                    "reason": f"RVV instruction density dropped by {rvv_density['delta']} percentage points",
+                    "baseline": rvv_density["baseline"],
+                    "candidate": rvv_density["candidate"],
+                    "delta": rvv_density["delta"],
+                    "threshold": 0,
+                }
+            )
+
+        regressed = bool(regressions)
+        if regressed:
+            has_regressions = True
+
+        deltas.append(
+            {
+                "candidate_id": cand["id"],
+                "baseline_id": base_cell["id"],
+                "code_size": code_size,
+                "rvv_density_pct": rvv_density,
+                "vset_count": vset,
+                "compile_time_ms": compile_time,
+                "regressions": regressions,
+                "regressed": regressed,
+            }
+        )
+
+    baseline_meta = {
+        "requested": baseline,
+        "resolved_id": primary_match["id"],
+        "resolved_profile": primary_match["profile"],
+    }
+    return baseline_meta, deltas, has_regressions
+
+
 def run_matrix(
     source: str | Path,
     *,
@@ -252,6 +458,11 @@ def run_matrix(
     opt_level: str | None = "-O2",
     debug: bool = False,
     output_dir: str | Path | None = None,
+    baseline: str | None = None,
+    fail_on_regression: bool = False,
+    max_code_size_regression_pct: float = 10.0,
+    max_compile_time_regression_pct: float = 50.0,
+    max_vset_increase: int = 0,
     search_path: str | None = None,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
@@ -317,6 +528,14 @@ def run_matrix(
                 isa_path.write_text(json.dumps(isa_env, indent=2), encoding="utf-8")
                 isa_report_paths.append((cell_id, isa_path))
 
+            metrics = _extract_cell_metrics(
+                compiled=bool(build_info.get("compiled")),
+                out_elf=out_elf,
+                isa_env=isa_env if isinstance(isa_env, dict) else None,
+                elapsed_ms=build_info.get("elapsed_ms"),
+                search_path=search_path,
+            )
+
             cells.append(
                 {
                     "id": cell_id,
@@ -328,6 +547,7 @@ def run_matrix(
                     "validate_result": post_build.get("validate_result"),
                     "validate_summary": post_build.get("validate_summary"),
                     "derived_flags": build_info.get("derived_flags"),
+                    "metrics": metrics,
                     "diagnostics": res.get("diagnostics") or [],
                 }
             )
@@ -346,20 +566,87 @@ def run_matrix(
         if temp_dir is not None:
             temp_dir.cleanup()
 
+    diagnostics: list[Diagnostic] = []
+    baseline_meta: dict[str, Any] | None = None
+    baseline_deltas: list[dict[str, Any]] = []
+    has_regressions = False
+    thresholds: dict[str, Any] | None = None
+
+    if baseline is not None:
+        thresholds = {
+            "max_code_size_regression_pct": max_code_size_regression_pct,
+            "max_compile_time_regression_pct": max_compile_time_regression_pct,
+            "max_vset_increase": max_vset_increase,
+        }
+        baseline_meta, baseline_deltas, has_regressions = _compute_baseline_deltas(
+            cells,
+            baseline=baseline,
+            max_code_size_regression_pct=max_code_size_regression_pct,
+            max_compile_time_regression_pct=max_compile_time_regression_pct,
+            max_vset_increase=max_vset_increase,
+        )
+        if baseline_meta is None:
+            available = ", ".join(c["id"] for c in cells)
+            return build_envelope(
+                command="compiler",
+                input_path=source_str,
+                status=STATUS_ERROR,
+                data={
+                    "subcommand": "matrix",
+                    "profiles": clean_profiles,
+                    "toolchains": clean_toolchains,
+                    "cells": cells,
+                    "comparisons": comparisons,
+                },
+                diagnostics=[
+                    Diagnostic(
+                        level="error",
+                        code="baseline_not_found",
+                        message=f"Baseline '{baseline}' did not match any matrix cell or profile (available: {available}).",
+                    )
+                ],
+            )
+        if has_regressions:
+            regressed_ids = ", ".join(d["candidate_id"] for d in baseline_deltas if d["regressed"])
+            if fail_on_regression:
+                diagnostics.append(
+                    Diagnostic(
+                        level="error",
+                        code="matrix_regression",
+                        message=f"Matrix regression detected against baseline '{baseline}': {regressed_ids}.",
+                    )
+                )
+            else:
+                diagnostics.append(
+                    Diagnostic(
+                        level="warning",
+                        code="matrix_regression_detected",
+                        message=f"Matrix regression detected against baseline '{baseline}': {regressed_ids}.",
+                        hint="Pass --fail-on-regression to exit non-zero in CI.",
+                    )
+                )
+
     overall_status = STATUS_ERROR if (any_error and not isa_report_paths) else (
-        STATUS_VALIDATION_FAILED if (any_failed or any_error) else STATUS_SUCCESS
+        STATUS_VALIDATION_FAILED if (any_failed or any_error or (has_regressions and fail_on_regression)) else STATUS_SUCCESS
     )
+
+    data: dict[str, Any] = {
+        "subcommand": "matrix",
+        "profiles": clean_profiles,
+        "toolchains": clean_toolchains,
+        "cells": cells,
+        "comparisons": comparisons,
+        "baseline": baseline_meta,
+        "baseline_deltas": baseline_deltas,
+        "has_regressions": has_regressions,
+    }
+    if thresholds is not None:
+        data["thresholds"] = thresholds
 
     return build_envelope(
         command="compiler",
         input_path=source_str,
         status=overall_status,
-        data={
-            "subcommand": "matrix",
-            "profiles": clean_profiles,
-            "toolchains": clean_toolchains,
-            "cells": cells,
-            "comparisons": comparisons,
-        },
-        diagnostics=[],
+        data=data,
+        diagnostics=diagnostics,
     )

@@ -120,3 +120,54 @@ def test_lower_mlir_end_to_end_vec_add_obj(tmp_path: Path) -> None:
     assert raw[:4] == b"\x7fELF"
     assert len(res["stages"]) == 3
     assert all(stage["returncode"] == 0 for stage in res["stages"])
+
+
+def test_lower_mlir_enable_vector_pipeline_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_tools = {
+        "mlir-opt": {"found": True, "path": "/opt/bin/mlir-opt", "version": "LLVM 23.1.8"},
+        "mlir-translate": {"found": True, "path": "/opt/bin/mlir-translate", "version": "LLVM 23.1.8"},
+        "llc": {"found": True, "path": "/opt/bin/llc", "version": "LLVM 23.1.8"},
+    }
+    recorded: list[list[str]] = []
+
+    def fake_run_stage(argv: list[str], *, timeout: float) -> dict[str, Any]:
+        recorded.append(argv)
+        return {
+            "argv": argv,
+            "returncode": 0,
+            "stdout": "",
+            "stderr": "",
+            "timed_out": False,
+            "error": None,
+            "elapsed_ms": 1.0,
+        }
+
+    monkeypatch.setattr(_MLIR_MOD, "probe_mlir_tools", lambda search_path=None, timeout=5.0: fake_tools)
+    monkeypatch.setattr(_MLIR_MOD, "_run_stage", fake_run_stage)
+
+    res = lower_mlir(VEC_ADD_MLIR, tmp_path / "out.o", emit="obj", enable_vector=True)
+    assert res["status"] == "success"
+    assert res["pipeline"] == "linalg-to-vector"
+    assert res["enable_vector"] is True
+    assert "--affine-super-vectorize=virtual-vector-size=4" in recorded[0]
+    assert "--convert-vector-to-scf" in recorded[0]
+    assert "-march=riscv64" in recorded[2]
+    assert "-mattr=+v" in recorded[2]
+
+
+@pytest.mark.skipif(not _ALL_MLIR_TOOLS_AVAILABLE, reason="mlir-opt/mlir-translate/llc not installed")
+def test_lower_mlir_vectorized_end_to_end_emits_rvv(tmp_path: Path) -> None:
+    from openrv.isa.analyzer import analyze_isa
+
+    out_obj = tmp_path / "vec_add_vec.o"
+    res = lower_mlir(VEC_ADD_MLIR, out_obj, arch="riscv64", mattr="+v", emit="obj", enable_vector=True)
+    assert res["status"] == "success", res.get("error")
+    assert res["pipeline"] == "linalg-to-vector"
+
+    isa = analyze_isa(out_obj)
+    vec_obs = isa["data"]["observed_disassembly"]["vector_summary"]
+    assert vec_obs["total_vector_instructions"] > 0
+    vec_mnemonics = {item["mnemonic"] for item in vec_obs.get("mnemonics") or []}
+    assert "vsetivli" in vec_mnemonics or "vsetvli" in vec_mnemonics
