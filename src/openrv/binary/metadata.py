@@ -28,7 +28,8 @@ _ABI_TAG_RE = re.compile(r"^\s*OS:\s*([^,\r\n]+),\s*ABI:\s*([^\r\n]+?)\s*$")
 
 # Linker producer patterns (from .comment or note descriptions; never inferred from code):
 _LLD_RE = re.compile(
-    r"\b(?:ld\.lld|lld)\b(?:\s*\([^)]*\))?[\s:]*(?:version\s+)?(\d+(?:\.\d+)+)?", re.IGNORECASE
+    r"\b(?:ld\.lld|lld)\b(?:\s*\([^()]*?(\d+(?:\.\d+)+)[^()]*\)|[\s:]*(?:version\s+)?(\d+(?:\.\d+)+))?",
+    re.IGNORECASE,
 )
 _GOLD_RE = re.compile(r"\b(?:gnu\s+)?gold\b(?:\s*\([^)]*\))?\s*(\d+(?:\.\d+)+)?", re.IGNORECASE)
 _BFD_RE = re.compile(
@@ -228,9 +229,10 @@ def _match_linker_string(raw: str, *, source: str) -> dict[str, Any] | None:
     ):
         match = pattern.search(text)
         if match:
+            version = next((g for g in match.groups() if g), None)
             return {
                 "name": name,
-                "version": match.group(1) or None,
+                "version": version,
                 "source": source,
                 "raw": text,
             }
