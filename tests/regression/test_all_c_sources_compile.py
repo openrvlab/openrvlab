@@ -89,6 +89,7 @@ def test_freestanding_c_file_compiles_with_clang(tmp_path: Path, rel_path: str) 
         "--target=riscv64-linux-gnu",
         f"-march={march}",
         f"-mabi={mabi}",
+        "-ffreestanding",
         "-O2",
         "-Wall",
         "-Wextra",
