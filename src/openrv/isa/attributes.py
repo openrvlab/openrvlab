@@ -322,6 +322,9 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
         ver_match = _VERSIONED_TOKEN_RE.match(seg)
         if ver_match and len(ver_match.group(1)) == 1:
             letter = ver_match.group(1)
+            if letter in ("z", "s", "x"):
+                errors.append(f"Incomplete multi-letter extension token '{seg}'.")
+                continue
             maj, minor = ver_match.group(2), ver_match.group(3)
             if letter not in _KNOWN_SINGLE_LETTERS:
                 warnings.append(f"Unrecognized single-letter RISC-V extension '{letter}'.")
