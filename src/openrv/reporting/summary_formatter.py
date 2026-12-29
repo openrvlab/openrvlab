@@ -273,6 +273,31 @@ def _format_compiler_summary(envelope: dict[str, Any]) -> str:
                 f"`{_cell(cell.get('profile'))}` | `{cell.get('compiled')}` | "
                 f"`{_cell(cell.get('validate_result'))}` | {_cell(cell.get('elapsed_ms'))} |"
             )
+        baseline_deltas = data.get("baseline_deltas") or []
+        if baseline_deltas:
+            base_meta = data.get("baseline") or {}
+            lines.extend(
+                [
+                    "",
+                    f"#### Baseline Deltas (vs `{_cell(base_meta.get('requested'))}`)",
+                    "",
+                    "| Candidate | Baseline | `.text` Delta (B) | RVV Density Delta | `vset*` Delta | Compile Delta (ms) | Status |",
+                    "| --- | --- | ---: | ---: | ---: | ---: | :---: |",
+                ]
+            )
+            for entry in baseline_deltas:
+                cs = entry.get("code_size") or {}
+                rvv = entry.get("rvv_density_pct") or {}
+                vs = entry.get("vset_count") or {}
+                ct = entry.get("compile_time_ms") or {}
+                cs_pct = f" ({_signed(cs.get('percent_change'))}%)" if cs.get("percent_change") is not None else ""
+                ct_pct = f" ({_signed(ct.get('percent_change'))}%)" if ct.get("percent_change") is not None else ""
+                row_status = "REGRESSION" if entry.get("regressed") else "OK"
+                lines.append(
+                    f"| `{_cell(entry.get('candidate_id'))}` | `{_cell(entry.get('baseline_id'))}` | "
+                    f"{_signed(cs.get('delta'))}{cs_pct} | {_signed(rvv.get('delta'))}% | "
+                    f"{_signed(vs.get('delta'))} | {_signed(ct.get('delta'))}{ct_pct} | {row_status} |"
+                )
         comps = data.get("comparisons") or []
         if comps:
             lines.extend(["", "#### ISA Comparisons"])

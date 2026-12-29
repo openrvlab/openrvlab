@@ -569,6 +569,23 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
                 f"compiled={cell.get('compiled')} validate={_fmt(cell.get('validate_result'))} "
                 f"elapsed={_fmt(cell.get('elapsed_ms'))} ms"
             )
+        baseline_deltas = data.get("baseline_deltas") or []
+        if baseline_deltas:
+            base_meta = data.get("baseline") or {}
+            lines.extend(["", f"Baseline Deltas (vs {base_meta.get('requested')}):"])
+            for entry in baseline_deltas:
+                tag = "REGRESSION" if entry.get("regressed") else "OK"
+                cs = entry.get("code_size") or {}
+                rvv = entry.get("rvv_density_pct") or {}
+                vs = entry.get("vset_count") or {}
+                ct = entry.get("compile_time_ms") or {}
+                lines.append(
+                    f"  [{tag:<10}] {entry.get('candidate_id')} vs {entry.get('baseline_id')}: "
+                    f"text={_fmt_delta(cs)}B, rvv_density={_fmt_delta(rvv)}%, "
+                    f"vset*={_fmt_delta(vs)}, compile={_fmt_delta(ct)}ms"
+                )
+                for reg in entry.get("regressions") or []:
+                    lines.append(f"      - {reg['metric']}: {reg['reason']}")
         comps = data.get("comparisons") or []
         if comps:
             lines.extend(["", f"Comparisons ({len(comps)}):"])
