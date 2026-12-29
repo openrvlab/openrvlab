@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "banana-pi-f3",
+  "description": "Banana Pi BPI-F3 (SpacemiT K1 / X60, RVA22, RVV 1.0, lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "v", "zicsr", "zifencei", "zba", "zbb"],
+    "disallowed_extensions": [],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Grounded in Cloud-V physical validation on Banana Pi BPI-F3 (Spacemit(R) X60, Ubuntu 24.04.5 LTS, Linux 6.6.63; see docs/hardware/cloud-v-validation.md). Confirm actual silicon extensions via /proc/cpuinfo on the target unit. Passing this profile does not guarantee execution on a physical CPU."
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "visionfive2",
+  "description": "StarFive VisionFive 2 (JH7110 / SiFive U74-MC, RV64GC + Zba/Zbb, lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "zicsr", "zifencei", "zba", "zbb"],
+    "disallowed_extensions": ["v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Grounded in Cloud-V physical validation on StarFive VisionFive 2 v1.3b (sifive,u74-mc, Ubuntu 24.04.5 LTS, Linux 7.0.0-31-generic; see docs/hardware/cloud-v-validation.md). RVV ('v') is disallowed because SiFive U74-MC does not implement RISC-V Vector extensions. Passing this profile does not guarantee execution on a physical CPU."
+}
