@@ -18,6 +18,70 @@ from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, Diagnostic, build_e
 _MASK64 = (1 << 64) - 1
 _MASK32 = (1 << 32) - 1
 
+_ABI_REG_MAP: dict[str, int] = {
+    "zero": 0,
+    "ra": 1,
+    "sp": 2,
+    "gp": 3,
+    "tp": 4,
+    "t0": 5,
+    "t1": 6,
+    "t2": 7,
+    "s0": 8,
+    "fp": 8,
+    "s1": 9,
+    "a0": 10,
+    "a1": 11,
+    "a2": 12,
+    "a3": 13,
+    "a4": 14,
+    "a5": 15,
+    "a6": 16,
+    "a7": 17,
+    "s2": 18,
+    "s3": 19,
+    "s4": 20,
+    "s5": 21,
+    "s6": 22,
+    "s7": 23,
+    "s8": 24,
+    "s9": 25,
+    "s10": 26,
+    "s11": 27,
+    "t3": 28,
+    "t4": 29,
+    "t5": 30,
+    "t6": 31,
+}
+
+
+def parse_addr(spec: str) -> int:
+    """Parse a hex (``0x...``) or decimal address string."""
+    val = int(spec.strip(), 0)
+    if val < 0:
+        raise ValueError(f"Address must be non-negative: {spec!r}")
+    return _u64(val)
+
+
+def parse_watch_spec(spec: str) -> tuple[str, int, str]:
+    """Parse a watchpoint spec into ``(kind, value, label)``.
+
+    Accepts register names (``x10``, ``a0``, ``sp``) or hex/decimal memory
+    addresses (``0x20000``).
+    """
+    token = spec.strip().lower()
+    if not token:
+        raise ValueError("Watchpoint specifier must not be empty.")
+    if token in _ABI_REG_MAP:
+        return ("reg", _ABI_REG_MAP[token], token)
+    if token.startswith("x") and token[1:].isdigit():
+        idx = int(token[1:], 10)
+        if 0 <= idx <= 31:
+            return ("reg", idx, f"x{idx}")
+        raise ValueError(f"Register index out of range (x0-x31): {spec!r}")
+    addr = parse_addr(token)
+    return ("mem", addr, f"0x{addr:x}")
+
 
 def _u64(val: int) -> int:
     return val & _MASK64
@@ -140,12 +204,151 @@ class RV64IMInterpreter:
         )
         return _sext(raw, 21)
 
+    def _exec_compressed(self, hw: int, pc_before: int, default_next_pc: int) -> tuple[str, int]:
+        """Decode and execute common 16-bit RV64C compressed instructions."""
+        op = hw & 0x3
+        funct3 = (hw >> 13) & 0x7
+        rd = (hw >> 7) & 0x1F
+        rs2 = (hw >> 2) & 0x1F
+        r_d = 8 + ((hw >> 2) & 0x7)  # rd'/rs2'
+        r_s1 = 8 + ((hw >> 7) & 0x7)  # rs1'
+
+        if op == 0:  # Q0
+            if funct3 == 0:  # C.ADDI4SPN
+                nzuimm = (
+                    (((hw >> 11) & 0x3) << 4)
+                    | (((hw >> 7) & 0xF) << 6)
+                    | (((hw >> 6) & 1) << 2)
+                    | (((hw >> 5) & 1) << 3)
+                )
+                if nzuimm == 0:
+                    self.halted, self.halt_reason = True, "illegal_instruction"
+                    return "illegal", default_next_pc
+                self.set_reg(r_d, self.get_reg(2) + nzuimm)
+                return "c.addi4spn", default_next_pc
+            if funct3 == 3:  # C.LD
+                uimm = (((hw >> 10) & 0x7) << 3) | (((hw >> 5) & 0x3) << 6)
+                addr = _u64(self.get_reg(r_s1) + uimm)
+                self.set_reg(r_d, self.read_u(addr, 8))
+                return "c.ld", default_next_pc
+            if funct3 == 7:  # C.SD
+                uimm = (((hw >> 10) & 0x7) << 3) | (((hw >> 5) & 0x3) << 6)
+                addr = _u64(self.get_reg(r_s1) + uimm)
+                self.write_u(addr, 8, self.get_reg(r_d))
+                return "c.sd", default_next_pc
+
+        elif op == 1:  # Q1
+            if funct3 == 0:  # C.NOP / C.ADDI
+                imm = _sext((((hw >> 12) & 1) << 5) | ((hw >> 2) & 0x1F), 6)
+                if rd == 0:
+                    return "c.nop", default_next_pc
+                self.set_reg(rd, self.get_reg(rd) + imm)
+                return "c.addi", default_next_pc
+            if funct3 == 2:  # C.LI
+                imm = _sext((((hw >> 12) & 1) << 5) | ((hw >> 2) & 0x1F), 6)
+                self.set_reg(rd, imm)
+                return "c.li", default_next_pc
+            if funct3 == 3 and rd != 0 and rd != 2:  # C.LUI
+                nzimm = _sext((((hw >> 12) & 1) << 17) | (((hw >> 2) & 0x1F) << 12), 18)
+                if nzimm == 0:
+                    self.halted, self.halt_reason = True, "illegal_instruction"
+                    return "illegal", default_next_pc
+                self.set_reg(rd, nzimm)
+                return "c.lui", default_next_pc
+            if funct3 == 5:  # C.J
+                imm_j = (
+                    (((hw >> 12) & 1) << 11)
+                    | (((hw >> 11) & 1) << 4)
+                    | (((hw >> 9) & 0x3) << 8)
+                    | (((hw >> 8) & 1) << 10)
+                    | (((hw >> 7) & 1) << 6)
+                    | (((hw >> 6) & 1) << 7)
+                    | (((hw >> 3) & 0x7) << 1)
+                    | (((hw >> 2) & 1) << 5)
+                )
+                return "c.j", _u64(pc_before + _sext(imm_j, 12))
+            if funct3 in (6, 7):  # C.BEQZ / C.BNEZ
+                imm_b = (
+                    (((hw >> 12) & 1) << 8)
+                    | (((hw >> 10) & 0x3) << 3)
+                    | (((hw >> 5) & 0x3) << 6)
+                    | (((hw >> 3) & 0x3) << 1)
+                    | (((hw >> 2) & 1) << 5)
+                )
+                offset = _sext(imm_b, 9)
+                val = self.get_reg(r_s1)
+                if funct3 == 6:
+                    return "c.beqz", _u64(pc_before + offset) if val == 0 else default_next_pc
+                return "c.bnez", _u64(pc_before + offset) if val != 0 else default_next_pc
+
+        elif op == 2:  # Q2
+            if funct3 == 3 and rd != 0:  # C.LDSP
+                uimm = (
+                    (((hw >> 12) & 1) << 5)
+                    | (((hw >> 5) & 0x3) << 3)
+                    | (((hw >> 2) & 0x7) << 6)
+                )
+                addr = _u64(self.get_reg(2) + uimm)
+                self.set_reg(rd, self.read_u(addr, 8))
+                return "c.ldsp", default_next_pc
+            if funct3 == 4:
+                bit12 = (hw >> 12) & 1
+                if bit12 == 0:
+                    if rs2 == 0 and rd != 0:  # C.JR
+                        return "c.jr", self.get_reg(rd) & ~1
+                    if rs2 != 0:  # C.MV
+                        self.set_reg(rd, self.get_reg(rs2))
+                        return "c.mv", default_next_pc
+                else:
+                    if rd == 0 and rs2 == 0:  # C.EBREAK
+                        self.halted, self.halt_reason = True, "ebreak"
+                        return "c.ebreak", default_next_pc
+                    if rd != 0 and rs2 == 0:  # C.JALR
+                        target = self.get_reg(rd) & ~1
+                        self.set_reg(1, default_next_pc)
+                        return "c.jalr", target
+                    if rs2 != 0:  # C.ADD
+                        self.set_reg(rd, self.get_reg(rd) + self.get_reg(rs2))
+                        return "c.add", default_next_pc
+            if funct3 == 7:  # C.SDSP
+                uimm = (((hw >> 10) & 0x7) << 3) | (((hw >> 7) & 0x7) << 6)
+                addr = _u64(self.get_reg(2) + uimm)
+                self.write_u(addr, 8, self.get_reg(rs2))
+                return "c.sdsp", default_next_pc
+
+        self.halted, self.halt_reason = True, "illegal_instruction"
+        return "illegal", default_next_pc
+
     def step(self) -> dict[str, Any]:
-        """Execute a single 32-bit RV64I/RV64IM instruction and return its delta."""
+        """Execute a single 16-bit RV64C or 32-bit RV64I/RV64IM instruction."""
         if self.halted:
             return {"pc": self.pc, "next_pc": self.pc, "mnemonic": None, "reg_deltas": {}, "halted": True}
 
         pc_before = self.pc
+        first_hw = self.read_u(pc_before, 2)
+        before_regs = self.regs.copy()
+
+        # 16-bit compressed RV64C instructions have lowest two bits != 0b11.
+        if (first_hw & 0x3) != 0x3:
+            next_pc = _u64(pc_before + 2)
+            mnemonic, next_pc = self._exec_compressed(first_hw, pc_before, next_pc)
+            reg_deltas: dict[str, dict[str, int]] = {}
+            for idx in range(1, 32):
+                if self.regs[idx] != before_regs[idx]:
+                    reg_deltas[f"x{idx}"] = {"before": before_regs[idx], "after": self.regs[idx]}
+            if not self.halted:
+                self.pc = next_pc
+            self.steps += 1
+            self.histogram[mnemonic] += 1
+            return {
+                "pc": pc_before,
+                "next_pc": self.pc,
+                "insn": f"0x{first_hw:04x}",
+                "mnemonic": mnemonic,
+                "reg_deltas": reg_deltas,
+                "halted": self.halted,
+            }
+
         insn = self.read_u(pc_before, 4)
         opcode = insn & 0x7F
         rd = (insn >> 7) & 0x1F
@@ -154,7 +357,6 @@ class RV64IMInterpreter:
         rs2 = (insn >> 20) & 0x1F
         funct7 = (insn >> 25) & 0x7F
 
-        before_regs = self.regs.copy()
         next_pc = _u64(pc_before + 4)
         mnemonic = "illegal"
 
@@ -394,6 +596,12 @@ class RV64IMInterpreter:
                 self.halted, self.halt_reason = True, "ebreak"
             else:
                 self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x57:  # RVV OP-V (vsetvli/vsetivli/vsetvl/ALU/masking)
+            mnemonic = "rvv_unsupported"
+            self.halted, self.halt_reason = True, "unsupported_rvv_instruction"
+        elif opcode in (0x07, 0x27) and funct3 in (0, 5, 6, 7):  # RVV vector load/store widths
+            mnemonic = "rvv_unsupported"
+            self.halted, self.halt_reason = True, "unsupported_rvv_instruction"
         else:
             self.halted, self.halt_reason = True, "illegal_instruction"
 
@@ -416,12 +624,51 @@ class RV64IMInterpreter:
             "halted": self.halted,
         }
 
-    def run(self, *, max_steps: int = 1000) -> dict[str, Any]:
-        """Run up to ``max_steps`` instructions and return full execution summary."""
+    def run(
+        self,
+        *,
+        max_steps: int = 1000,
+        breakpoints: set[int] | None = None,
+        watchpoints: list[tuple[str, int, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Run up to ``max_steps`` instructions with optional breakpoints/watchpoints."""
+        bp_set = breakpoints or set()
+        watches = watchpoints or []
         trace: list[dict[str, Any]] = []
+        watch_events: list[dict[str, Any]] = []
+
         while not self.halted and self.steps < max_steps:
-            trace.append(self.step())
-        if not self.halted and self.steps >= max_steps:
+            if self.pc in bp_set:
+                self.halt_reason = "breakpoint_hit"
+                break
+
+            before_watch = [
+                self.get_reg(val) if kind == "reg" else self.read_u(val, 8)
+                for kind, val, _label in watches
+            ]
+            event = self.step()
+            trace.append(event)
+
+            triggered = False
+            for (kind, val, label), before_val in zip(watches, before_watch):
+                after_val = self.get_reg(val) if kind == "reg" else self.read_u(val, 8)
+                if after_val != before_val:
+                    watch_events.append(
+                        {
+                            "step": self.steps,
+                            "pc": event["pc"],
+                            "kind": kind,
+                            "target": label,
+                            "before": before_val,
+                            "after": after_val,
+                        }
+                    )
+                    triggered = True
+            if triggered and not self.halted:
+                self.halt_reason = "watchpoint_hit"
+                break
+
+        if not self.halted and self.halt_reason is None and self.steps >= max_steps:
             self.halt_reason = "step_limit_reached"
         return {
             "steps": self.steps,
@@ -430,6 +677,7 @@ class RV64IMInterpreter:
             "halt_reason": self.halt_reason,
             "registers": {f"x{i}": self.regs[i] for i in range(32)},
             "histogram": dict(self.histogram.most_common()),
+            "watch_events": watch_events,
             "trace": trace,
         }
 
@@ -439,10 +687,24 @@ def step_elf(
     *,
     max_steps: int = 100,
     sp_init: int = 0x7FFF0000,
+    breakpoints: list[str] | None = None,
+    watchpoints: list[str] | None = None,
 ) -> dict[str, Any]:
     """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
     path_str = str(elf_path)
     path = Path(elf_path)
+
+    try:
+        bp_set = {parse_addr(b) for b in (breakpoints or [])}
+        watch_specs = [parse_watch_spec(w) for w in (watchpoints or [])]
+    except ValueError as exc:
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[Diagnostic(level="error", code="invalid_debug_spec", message=str(exc))],
+        )
 
     if not path.is_file():
         return build_envelope(
@@ -512,7 +774,20 @@ def step_elf(
             interp.load_bytes(p_vaddr, raw[p_offset : p_offset + p_filesz])
             loaded_segments += 1
 
-    result = interp.run(max_steps=max_steps)
+    result = interp.run(max_steps=max_steps, breakpoints=bp_set, watchpoints=watch_specs)
+    diagnostics: list[Diagnostic] = []
+    if result.get("halt_reason") == "unsupported_rvv_instruction":
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="unsupported_rvv_instruction",
+                message=(
+                    f"Stopped at 0x{result['final_pc']:x}: RVV vector instructions are not "
+                    "implemented in the experimental RV64I/M/C interpreter."
+                ),
+                hint="Inspect RVV instructions statically with `rvkit isa` or execute via QEMU/native hardware.",
+            )
+        )
     return build_envelope(
         command="runtime",
         input_path=path_str,
@@ -522,10 +797,11 @@ def step_elf(
             "experimental": True,
             "entry_point": e_entry,
             "loaded_segments": loaded_segments,
+            "breakpoints": [f"0x{addr:x}" for addr in sorted(bp_set)],
             **result,
             "caveats": [
-                "Experimental RV64I/RV64IM interpreter prototype only (32-bit uncompressed instructions; no RV64C/A/F/D/V or Linux syscalls)."
+                "Experimental RV64I/RV64IM + common RV64C subset interpreter only (no RV64A/F/D/V or Linux syscalls)."
             ],
         },
-        diagnostics=[],
+        diagnostics=diagnostics,
     )
