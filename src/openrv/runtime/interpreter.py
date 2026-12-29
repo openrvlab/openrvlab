@@ -1,0 +1,531 @@
+"""Minimal educational RV64I / RV64IM interpreter prototype.
+
+Supports stepping through small static / ``no_std`` RV64 code sequences or
+ELF64 executables without executing native host machine code. Exposes PC
+progression, register deltas, step-limit / halt handling, and a dynamic
+instruction histogram.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, Diagnostic, build_envelope
+
+_MASK64 = (1 << 64) - 1
+_MASK32 = (1 << 32) - 1
+
+
+def _u64(val: int) -> int:
+    return val & _MASK64
+
+
+def _s64(val: int) -> int:
+    val &= _MASK64
+    return val - (1 << 64) if (val & (1 << 63)) else val
+
+
+def _u32(val: int) -> int:
+    return val & _MASK32
+
+
+def _s32(val: int) -> int:
+    val &= _MASK32
+    return val - (1 << 32) if (val & (1 << 31)) else val
+
+
+def _sext(val: int, bits: int) -> int:
+    sign = 1 << (bits - 1)
+    return (val & (sign - 1)) - (val & sign)
+
+
+def _c_div_s(a: int, b: int, bits: int) -> int:
+    """Truncating-toward-zero signed division matching RISC-V semantics."""
+    min_val = -(1 << (bits - 1))
+    if b == 0:
+        return -1
+    if a == min_val and b == -1:
+        return min_val
+    q = abs(a) // abs(b)
+    return -q if (a < 0) ^ (b < 0) else q
+
+
+def _c_rem_s(a: int, b: int, bits: int) -> int:
+    min_val = -(1 << (bits - 1))
+    if b == 0:
+        return a
+    if a == min_val and b == -1:
+        return 0
+    r = abs(a) % abs(b)
+    return -r if a < 0 else r
+
+
+def _mulh_ss(a: int, b: int) -> int:
+    return _u64((_s64(a) * _s64(b)) >> 64)
+
+
+def _mulh_su(a: int, b: int) -> int:
+    return _u64((_s64(a) * _u64(b)) >> 64)
+
+
+def _mulh_uu(a: int, b: int) -> int:
+    return _u64((_u64(a) * _u64(b)) >> 64)
+
+
+class RV64IMInterpreter:
+    """Minimal self-contained RV64I/RV64IM step interpreter."""
+
+    def __init__(self, *, pc: int = 0, sp: int = 0) -> None:
+        self.regs: list[int] = [0] * 32
+        self.regs[2] = _u64(sp)
+        self.pc: int = _u64(pc)
+        self.mem: dict[int, int] = {}
+        self.halted: bool = False
+        self.halt_reason: str | None = None
+        self.steps: int = 0
+        self.histogram: Counter[str] = Counter()
+
+    def load_bytes(self, addr: int, data: bytes) -> None:
+        base = _u64(addr)
+        for i, byte in enumerate(data):
+            self.mem[base + i] = byte
+
+    def read_u(self, addr: int, size: int) -> int:
+        base = _u64(addr)
+        val = 0
+        for i in range(size):
+            val |= self.mem.get(base + i, 0) << (8 * i)
+        return val
+
+    def write_u(self, addr: int, size: int, val: int) -> None:
+        base = _u64(addr)
+        for i in range(size):
+            self.mem[base + i] = (val >> (8 * i)) & 0xFF
+
+    def get_reg(self, idx: int) -> int:
+        return 0 if idx == 0 else self.regs[idx]
+
+    def set_reg(self, idx: int, val: int) -> None:
+        if idx != 0:
+            self.regs[idx] = _u64(val)
+
+    def _imm_i(self, insn: int) -> int:
+        return _sext(insn >> 20, 12)
+
+    def _imm_s(self, insn: int) -> int:
+        raw = ((insn >> 25) << 5) | ((insn >> 7) & 0x1F)
+        return _sext(raw, 12)
+
+    def _imm_b(self, insn: int) -> int:
+        raw = (
+            (((insn >> 31) & 1) << 12)
+            | (((insn >> 7) & 1) << 11)
+            | (((insn >> 25) & 0x3F) << 5)
+            | (((insn >> 8) & 0xF) << 1)
+        )
+        return _sext(raw, 13)
+
+    def _imm_u(self, insn: int) -> int:
+        return _sext(insn & 0xFFFFF000, 32)
+
+    def _imm_j(self, insn: int) -> int:
+        raw = (
+            (((insn >> 31) & 1) << 20)
+            | (((insn >> 12) & 0xFF) << 12)
+            | (((insn >> 20) & 1) << 11)
+            | (((insn >> 21) & 0x3FF) << 1)
+        )
+        return _sext(raw, 21)
+
+    def step(self) -> dict[str, Any]:
+        """Execute a single 32-bit RV64I/RV64IM instruction and return its delta."""
+        if self.halted:
+            return {"pc": self.pc, "next_pc": self.pc, "mnemonic": None, "reg_deltas": {}, "halted": True}
+
+        pc_before = self.pc
+        insn = self.read_u(pc_before, 4)
+        opcode = insn & 0x7F
+        rd = (insn >> 7) & 0x1F
+        funct3 = (insn >> 12) & 0x7
+        rs1 = (insn >> 15) & 0x1F
+        rs2 = (insn >> 20) & 0x1F
+        funct7 = (insn >> 25) & 0x7F
+
+        before_regs = self.regs.copy()
+        next_pc = _u64(pc_before + 4)
+        mnemonic = "illegal"
+
+        if opcode == 0x37:  # LUI
+            mnemonic = "lui"
+            self.set_reg(rd, self._imm_u(insn))
+        elif opcode == 0x17:  # AUIPC
+            mnemonic = "auipc"
+            self.set_reg(rd, pc_before + self._imm_u(insn))
+        elif opcode == 0x6F:  # JAL
+            mnemonic = "jal"
+            self.set_reg(rd, next_pc)
+            next_pc = _u64(pc_before + self._imm_j(insn))
+        elif opcode == 0x67 and funct3 == 0:  # JALR
+            mnemonic = "jalr"
+            target = _u64(self.get_reg(rs1) + self._imm_i(insn)) & ~1
+            self.set_reg(rd, next_pc)
+            next_pc = target
+        elif opcode == 0x63:  # BRANCH
+            offset = self._imm_b(insn)
+            v1, v2 = self.get_reg(rs1), self.get_reg(rs2)
+            taken = False
+            if funct3 == 0:
+                mnemonic, taken = "beq", v1 == v2
+            elif funct3 == 1:
+                mnemonic, taken = "bne", v1 != v2
+            elif funct3 == 4:
+                mnemonic, taken = "blt", _s64(v1) < _s64(v2)
+            elif funct3 == 5:
+                mnemonic, taken = "bge", _s64(v1) >= _s64(v2)
+            elif funct3 == 6:
+                mnemonic, taken = "bltu", v1 < v2
+            elif funct3 == 7:
+                mnemonic, taken = "bgeu", v1 >= v2
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+            if taken:
+                next_pc = _u64(pc_before + offset)
+        elif opcode == 0x03:  # LOAD
+            addr = _u64(self.get_reg(rs1) + self._imm_i(insn))
+            if funct3 == 0:
+                mnemonic = "lb"
+                self.set_reg(rd, _sext(self.read_u(addr, 1), 8))
+            elif funct3 == 1:
+                mnemonic = "lh"
+                self.set_reg(rd, _sext(self.read_u(addr, 2), 16))
+            elif funct3 == 2:
+                mnemonic = "lw"
+                self.set_reg(rd, _sext(self.read_u(addr, 4), 32))
+            elif funct3 == 3:
+                mnemonic = "ld"
+                self.set_reg(rd, self.read_u(addr, 8))
+            elif funct3 == 4:
+                mnemonic = "lbu"
+                self.set_reg(rd, self.read_u(addr, 1))
+            elif funct3 == 5:
+                mnemonic = "lhu"
+                self.set_reg(rd, self.read_u(addr, 2))
+            elif funct3 == 6:
+                mnemonic = "lwu"
+                self.set_reg(rd, self.read_u(addr, 4))
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x23:  # STORE
+            addr = _u64(self.get_reg(rs1) + self._imm_s(insn))
+            val = self.get_reg(rs2)
+            if funct3 == 0:
+                mnemonic = "sb"
+                self.write_u(addr, 1, val)
+            elif funct3 == 1:
+                mnemonic = "sh"
+                self.write_u(addr, 2, val)
+            elif funct3 == 2:
+                mnemonic = "sw"
+                self.write_u(addr, 4, val)
+            elif funct3 == 3:
+                mnemonic = "sd"
+                self.write_u(addr, 8, val)
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x13:  # OP-IMM
+            imm = self._imm_i(insn)
+            v1 = self.get_reg(rs1)
+            shamt = (insn >> 20) & 0x3F
+            if funct3 == 0:
+                mnemonic = "addi"
+                self.set_reg(rd, v1 + imm)
+            elif funct3 == 2:
+                mnemonic = "slti"
+                self.set_reg(rd, 1 if _s64(v1) < imm else 0)
+            elif funct3 == 3:
+                mnemonic = "sltiu"
+                self.set_reg(rd, 1 if v1 < _u64(imm) else 0)
+            elif funct3 == 4:
+                mnemonic = "xori"
+                self.set_reg(rd, v1 ^ _u64(imm))
+            elif funct3 == 6:
+                mnemonic = "ori"
+                self.set_reg(rd, v1 | _u64(imm))
+            elif funct3 == 7:
+                mnemonic = "andi"
+                self.set_reg(rd, v1 & _u64(imm))
+            elif funct3 == 1 and (insn >> 26) == 0:
+                mnemonic = "slli"
+                self.set_reg(rd, v1 << shamt)
+            elif funct3 == 5 and (insn >> 26) == 0:
+                mnemonic = "srli"
+                self.set_reg(rd, v1 >> shamt)
+            elif funct3 == 5 and (insn >> 26) == 0x10:
+                mnemonic = "srai"
+                self.set_reg(rd, _s64(v1) >> shamt)
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x1B:  # OP-IMM-32
+            imm = self._imm_i(insn)
+            v1 = self.get_reg(rs1)
+            shamt = (insn >> 20) & 0x1F
+            if funct3 == 0:
+                mnemonic = "addiw"
+                self.set_reg(rd, _s32(v1 + imm))
+            elif funct3 == 1 and funct7 == 0:
+                mnemonic = "slliw"
+                self.set_reg(rd, _s32(_u32(v1) << shamt))
+            elif funct3 == 5 and funct7 == 0:
+                mnemonic = "srliw"
+                self.set_reg(rd, _s32(_u32(v1) >> shamt))
+            elif funct3 == 5 and funct7 == 0x20:
+                mnemonic = "sraiw"
+                self.set_reg(rd, _s32(_s32(v1) >> shamt))
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x33:  # OP (RV64I + RV64M)
+            v1, v2 = self.get_reg(rs1), self.get_reg(rs2)
+            shamt = v2 & 0x3F
+            if funct7 == 0x01:  # RV64M
+                if funct3 == 0:
+                    mnemonic = "mul"
+                    self.set_reg(rd, _s64(v1) * _s64(v2))
+                elif funct3 == 1:
+                    mnemonic = "mulh"
+                    self.set_reg(rd, _mulh_ss(v1, v2))
+                elif funct3 == 2:
+                    mnemonic = "mulhsu"
+                    self.set_reg(rd, _mulh_su(v1, v2))
+                elif funct3 == 3:
+                    mnemonic = "mulhu"
+                    self.set_reg(rd, _mulh_uu(v1, v2))
+                elif funct3 == 4:
+                    mnemonic = "div"
+                    self.set_reg(rd, _c_div_s(_s64(v1), _s64(v2), 64))
+                elif funct3 == 5:
+                    mnemonic = "divu"
+                    self.set_reg(rd, _MASK64 if v2 == 0 else v1 // v2)
+                elif funct3 == 6:
+                    mnemonic = "rem"
+                    self.set_reg(rd, _c_rem_s(_s64(v1), _s64(v2), 64))
+                elif funct3 == 7:
+                    mnemonic = "remu"
+                    self.set_reg(rd, v1 if v2 == 0 else v1 % v2)
+            elif funct3 == 0 and funct7 == 0:
+                mnemonic = "add"
+                self.set_reg(rd, v1 + v2)
+            elif funct3 == 0 and funct7 == 0x20:
+                mnemonic = "sub"
+                self.set_reg(rd, v1 - v2)
+            elif funct3 == 1 and funct7 == 0:
+                mnemonic = "sll"
+                self.set_reg(rd, v1 << shamt)
+            elif funct3 == 2 and funct7 == 0:
+                mnemonic = "slt"
+                self.set_reg(rd, 1 if _s64(v1) < _s64(v2) else 0)
+            elif funct3 == 3 and funct7 == 0:
+                mnemonic = "sltu"
+                self.set_reg(rd, 1 if v1 < v2 else 0)
+            elif funct3 == 4 and funct7 == 0:
+                mnemonic = "xor"
+                self.set_reg(rd, v1 ^ v2)
+            elif funct3 == 5 and funct7 == 0:
+                mnemonic = "srl"
+                self.set_reg(rd, v1 >> shamt)
+            elif funct3 == 5 and funct7 == 0x20:
+                mnemonic = "sra"
+                self.set_reg(rd, _s64(v1) >> shamt)
+            elif funct3 == 6 and funct7 == 0:
+                mnemonic = "or"
+                self.set_reg(rd, v1 | v2)
+            elif funct3 == 7 and funct7 == 0:
+                mnemonic = "and"
+                self.set_reg(rd, v1 & v2)
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x3B:  # OP-32 (RV64I + RV64M)
+            v1, v2 = self.get_reg(rs1), self.get_reg(rs2)
+            shamt = v2 & 0x1F
+            if funct7 == 0x01:
+                if funct3 == 0:
+                    mnemonic = "mulw"
+                    self.set_reg(rd, _s32(_s32(v1) * _s32(v2)))
+                elif funct3 == 4:
+                    mnemonic = "divw"
+                    self.set_reg(rd, _s32(_c_div_s(_s32(v1), _s32(v2), 32)))
+                elif funct3 == 5:
+                    mnemonic = "divuw"
+                    u2 = _u32(v2)
+                    self.set_reg(rd, _s32(_MASK32 if u2 == 0 else _u32(v1) // u2))
+                elif funct3 == 6:
+                    mnemonic = "remw"
+                    self.set_reg(rd, _s32(_c_rem_s(_s32(v1), _s32(v2), 32)))
+                elif funct3 == 7:
+                    mnemonic = "remuw"
+                    u1, u2 = _u32(v1), _u32(v2)
+                    self.set_reg(rd, _s32(u1 if u2 == 0 else u1 % u2))
+            elif funct3 == 0 and funct7 == 0:
+                mnemonic = "addw"
+                self.set_reg(rd, _s32(v1 + v2))
+            elif funct3 == 0 and funct7 == 0x20:
+                mnemonic = "subw"
+                self.set_reg(rd, _s32(v1 - v2))
+            elif funct3 == 1 and funct7 == 0:
+                mnemonic = "sllw"
+                self.set_reg(rd, _s32(_u32(v1) << shamt))
+            elif funct3 == 5 and funct7 == 0:
+                mnemonic = "srlw"
+                self.set_reg(rd, _s32(_u32(v1) >> shamt))
+            elif funct3 == 5 and funct7 == 0x20:
+                mnemonic = "sraw"
+                self.set_reg(rd, _s32(_s32(v1) >> shamt))
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        elif opcode == 0x73 and funct3 == 0:
+            imm12 = insn >> 20
+            if imm12 == 0:
+                mnemonic = "ecall"
+                self.halted, self.halt_reason = True, "ecall"
+            elif imm12 == 1:
+                mnemonic = "ebreak"
+                self.halted, self.halt_reason = True, "ebreak"
+            else:
+                self.halted, self.halt_reason = True, "illegal_instruction"
+        else:
+            self.halted, self.halt_reason = True, "illegal_instruction"
+
+        reg_deltas: dict[str, dict[str, int]] = {}
+        for idx in range(1, 32):
+            if self.regs[idx] != before_regs[idx]:
+                reg_deltas[f"x{idx}"] = {"before": before_regs[idx], "after": self.regs[idx]}
+
+        if not self.halted:
+            self.pc = next_pc
+        self.steps += 1
+        self.histogram[mnemonic] += 1
+
+        return {
+            "pc": pc_before,
+            "next_pc": self.pc,
+            "insn": f"0x{insn:08x}",
+            "mnemonic": mnemonic,
+            "reg_deltas": reg_deltas,
+            "halted": self.halted,
+        }
+
+    def run(self, *, max_steps: int = 1000) -> dict[str, Any]:
+        """Run up to ``max_steps`` instructions and return full execution summary."""
+        trace: list[dict[str, Any]] = []
+        while not self.halted and self.steps < max_steps:
+            trace.append(self.step())
+        if not self.halted and self.steps >= max_steps:
+            self.halt_reason = "step_limit_reached"
+        return {
+            "steps": self.steps,
+            "final_pc": self.pc,
+            "halted": self.halted,
+            "halt_reason": self.halt_reason,
+            "registers": {f"x{i}": self.regs[i] for i in range(32)},
+            "histogram": dict(self.histogram.most_common()),
+            "trace": trace,
+        }
+
+
+def step_elf(
+    elf_path: str | Path,
+    *,
+    max_steps: int = 100,
+    sp_init: int = 0x7FFF0000,
+) -> dict[str, Any]:
+    """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
+    path_str = str(elf_path)
+    path = Path(elf_path)
+
+    if not path.is_file():
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[
+                Diagnostic(level="error", code="file_not_found", message=f"ELF file not found: {path}")
+            ],
+        )
+
+    raw = path.read_bytes()
+    if len(raw) < 64 or raw[:4] != b"\x7fELF":
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[Diagnostic(level="error", code="not_an_elf", message="Input is not a valid ELF file.")],
+        )
+
+    ei_class, ei_data = raw[4], raw[5]
+    if ei_class != 2 or ei_data != 1:
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="unsupported_elf",
+                    message="Experimental interpreter supports little-endian ELF64 RISC-V only.",
+                )
+            ],
+        )
+
+    e_machine = struct.unpack_from("<H", raw, 18)[0]
+    if e_machine != 243:  # EM_RISCV
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="unsupported_machine",
+                    message=f"Expected EM_RISCV (243), got {e_machine}.",
+                )
+            ],
+        )
+
+    e_entry = struct.unpack_from("<Q", raw, 24)[0]
+    e_phoff = struct.unpack_from("<Q", raw, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", raw, 54)
+
+    interp = RV64IMInterpreter(pc=e_entry, sp=sp_init)
+    loaded_segments = 0
+    for idx in range(e_phnum):
+        off = e_phoff + idx * e_phentsize
+        if off + 56 > len(raw):
+            break
+        p_type, _p_flags, p_offset, p_vaddr, _p_paddr, p_filesz = struct.unpack_from("<IIQQQQ", raw, off)
+        if p_type == 1 and p_filesz > 0:  # PT_LOAD
+            interp.load_bytes(p_vaddr, raw[p_offset : p_offset + p_filesz])
+            loaded_segments += 1
+
+    result = interp.run(max_steps=max_steps)
+    return build_envelope(
+        command="runtime",
+        input_path=path_str,
+        status=STATUS_SUCCESS,
+        data={
+            "subcommand": "step",
+            "experimental": True,
+            "entry_point": e_entry,
+            "loaded_segments": loaded_segments,
+            **result,
+            "caveats": [
+                "Experimental RV64I/RV64IM interpreter prototype only (32-bit uncompressed instructions; no RV64C/A/F/D/V or Linux syscalls)."
+            ],
+        },
+        diagnostics=[],
+    )

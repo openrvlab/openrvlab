@@ -583,6 +583,55 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_runtime_text(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data") or {}
+    sub = data.get("subcommand", "unknown")
+    lines = [
+        f"OpenRV Lab {envelope.get('openrv_version')} — runtime {sub} [experimental]",
+        f"File: {(envelope.get('input') or {}).get('path')}",
+        f"Status: {envelope.get('status')}",
+    ]
+
+    if sub == "profile":
+        dyn = data.get("dynamic") or {}
+        static = data.get("static") or {}
+        lines.extend(
+            [
+                "",
+                "Dynamic:",
+                f"  Source: {_fmt(dyn.get('source'))}",
+                f"  Tool:   {_fmt(dyn.get('tool'))} ({_fmt(dyn.get('tool_version'))})",
+                f"  Metrics: {dyn.get('metrics')}",
+                "",
+                "Static (separate):",
+                f"  Source: {_fmt(static.get('source'))}",
+                f"  Decoded insns: {_fmt(static.get('total_decoded_instructions'))}",
+            ]
+        )
+    elif sub == "step":
+        lines.extend(
+            [
+                "",
+                f"Entry PC:    0x{data.get('entry_point', 0):x}" if isinstance(data.get("entry_point"), int) else "Entry PC:    unknown",
+                f"Final PC:    0x{data.get('final_pc', 0):x}" if isinstance(data.get("final_pc"), int) else "Final PC:    unknown",
+                f"Steps:       {_fmt(data.get('steps'))}",
+                f"Halt reason: {_fmt(data.get('halt_reason'))}",
+            ]
+        )
+        hist = data.get("histogram") or {}
+        if hist:
+            lines.append("Histogram:   " + ", ".join(f"{k}:{v}" for k, v in hist.items()))
+
+    caveats = data.get("caveats") or []
+    if caveats:
+        lines.extend(["", "Caveats:"])
+        for caveat in caveats:
+            lines.append(f"  - {caveat}")
+
+    lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+    return "\n".join(lines)
+
+
 def format_text(envelope: dict[str, Any]) -> str:
     """Dispatch terminal formatting based on envelope command name."""
     command = envelope.get("command")
@@ -598,6 +647,8 @@ def format_text(envelope: dict[str, Any]) -> str:
         return format_bench_text(envelope)
     if command == "compiler":
         return format_compiler_text(envelope)
+    if command == "runtime":
+        return format_runtime_text(envelope)
     lines = [
         f"OpenRV Lab {envelope.get('openrv_version')} — {command}",
         f"File: {envelope.get('input', {}).get('path')}",
