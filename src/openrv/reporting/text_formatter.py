@@ -629,6 +629,30 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
                     f"  step={ev['step']} pc=0x{ev['pc']:x} {ev['kind']}:{ev['target']} "
                     f"{ev['before']} -> {ev['after']}"
                 )
+    elif sub == "diff":
+        static = data.get("static") or {}
+        dyn = data.get("dynamic") or {}
+        comp = data.get("comparison") or {}
+        lines.extend(
+            [
+                "",
+                "Static vs. Dynamic Comparison:",
+                f"  Static ({static.get('source')}):  decoded={_fmt(static.get('total_decoded_instructions'))}",
+                f"  Dynamic ({dyn.get('source')}): metrics={dyn.get('metrics')}",
+            ]
+        )
+        if comp.get("dynamic_to_static_ratio") is not None:
+            lines.append(f"  Dynamic/Static ratio:  {comp['dynamic_to_static_ratio']}")
+        if comp.get("ipc") is not None:
+            lines.append(f"  IPC (native):          {comp['ipc']}")
+        top = static.get("top_mnemonics") or []
+        if top:
+            lines.extend(["", "Top Static Mnemonic Shares:"])
+            for row in top[:5]:
+                lines.append(
+                    f"  {row['mnemonic']:<10} count={row['static_count']:<6} "
+                    f"static_share={row['static_share_pct']}%  dynamic_share=n/a"
+                )
 
     caveats = data.get("caveats") or []
     if caveats:
@@ -636,6 +660,30 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
         for caveat in caveats:
             lines.append(f"  - {caveat}")
 
+    lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+    return "\n".join(lines)
+
+
+def format_doctor_text(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data") or {}
+    host = data.get("host") or {}
+    caps = data.get("capabilities") or {}
+    summary = data.get("summary") or {}
+    lines = [
+        f"OpenRV Lab {envelope.get('openrv_version')} — doctor",
+        f"Host: {host.get('os')} {host.get('kernel')} ({host.get('arch')}), Python {host.get('python_version')}",
+        f"Tools: {summary.get('found', 0)}/{summary.get('total', 0)} found, {summary.get('missing', 0)} missing",
+        "",
+        "Capabilities:",
+    ]
+    for key, ok in caps.items():
+        lines.append(f"  [{'OK' if ok else 'NO'}] {key}")
+    lines.extend(["", "Tool Matrix:"])
+    for tool in data.get("tools") or []:
+        if tool.get("found"):
+            lines.append(f"  [FOUND]   {tool['name']:<26} {tool.get('path')} ({_fmt(tool.get('version'))})")
+        else:
+            lines.append(f"  [MISSING] {tool['name']:<26} hint: {tool.get('install_hint')}")
     lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
     return "\n".join(lines)
 
@@ -657,6 +705,8 @@ def format_text(envelope: dict[str, Any]) -> str:
         return format_compiler_text(envelope)
     if command == "runtime":
         return format_runtime_text(envelope)
+    if command == "doctor":
+        return format_doctor_text(envelope)
     lines = [
         f"OpenRV Lab {envelope.get('openrv_version')} — {command}",
         f"File: {envelope.get('input', {}).get('path')}",
