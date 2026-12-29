@@ -24,6 +24,8 @@ jobs:
             board: Banana Pi BPI-F3 (SpacemiT K1, RVA22, RVV 1.0)
           - label: visionfive2
             board: StarFive VisionFive 2 (JH7110, RV64GC, Zba, Zbb)
+          - label: milkv-jupiter2
+            board: Milk-V Jupiter 2 (SpacemiT K3 / X100, RVA23, RVV 1.0, H)
 
     runs-on: [self-hosted, "${{ matrix.label }}"]
 
@@ -42,10 +44,43 @@ jobs:
           .venv/bin/pip install -e ".[dev]"
 
       - name: Run pytest
+        id: pytest
         run: .venv/bin/pytest -v
 
       - name: Capture hardware validation report
+        id: validate_env
         run: ./scripts/validate_env.sh --label "${{ matrix.label }}" --mode native --output-dir ./hw-report-${{ matrix.label }}
+
+      - name: Write job summary
+        if: always()
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+          VALIDATE_ENV_OUTCOME: ${{ steps.validate_env.outcome }}
+          REPORT_DIR: hw-report-${{ matrix.label }}
+          BOARD_NAME: ${{ matrix.board }}
+          BOARD_LABEL: ${{ matrix.label }}
+        run: |
+          META_OVERALL="n/a"
+          if [ -f "${REPORT_DIR}/meta.env" ]; then
+            META_OVERALL="$(grep '^overall_result=' "${REPORT_DIR}/meta.env" | cut -d= -f2- || echo "n/a")"
+          fi
+          KERNEL="$(uname -sr)"
+          ARCH="$(uname -m)"
+          {
+            echo "## Hardware Validation — ${BOARD_NAME}"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Runner label | \`${BOARD_LABEL}\` |"
+            echo "| Arch / Kernel | \`${ARCH}\` / \`${KERNEL}\` |"
+            echo "| \`pytest\` outcome | \`${PYTEST_OUTCOME}\` |"
+            echo "| \`validate_env.sh\` outcome | \`${VALIDATE_ENV_OUTCOME}\` |"
+            echo "| Overall report result | \`${META_OVERALL}\` |"
+            echo ""
+            if [ -x ".venv/bin/rvkit" ] && [ -f "tests/fixtures/rv64gc.elf" ]; then
+              .venv/bin/rvkit validate tests/fixtures/rv64gc.elf --profile rv64gc --format summary || true
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload hardware validation report
         if: always()

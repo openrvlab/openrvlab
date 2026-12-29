@@ -4,6 +4,19 @@ All notable changes to OpenRV Lab are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-29
+
+### Added
+- Built-in target profiles `banana-pi-f3` (SpacemiT K1 / X60, RVA22, RVV 1.0), `visionfive2` (JH7110 / SiFive U74-MC, RV64GC + Zba/Zbb, `v` disallowed), and `rva23-baseline` (RV64GCV + H + Zba/Zbb/Zbs) (#38 / Closes #31).
+- Real-hardware `rvkit compare` regression tests using archived Cloud-V `banana-pi-f3` and `starfive-visionfive-2-v1.3b` reports (#38 / Closes #33).
+- Additive vendor extension tracking (`vendor_extensions`, `vendor_vector_extensions`, `draft_rvv_0p7_detected`), `draft_rvv_0p7_declared` diagnostics, and explicit distinction between `XTheadVector` (draft RVV 0.7.1) and ratified RVV 1.0 (#39 / Closes #32).
+- `--format summary` compact Markdown output for `rvkit validate` and `rvkit compare` (#40 / Closes #34).
+- `--strict` CI-gating mode for `rvkit validate` treating `unknown` and `not_checked` outcomes as exit `1` (#40 / Closes #35).
+- Cloud-V `milkv-jupiter2` (SpacemiT K3 / X100, RVA23, RVV 1.0, H) CI runner and `$GITHUB_STEP_SUMMARY` job summary table in `.github/workflows/riscv-hardware.yml` (Closes #36).
+
+### Fixed
+- Rejected bare multi-letter extension prefixes (`z`, `s`, `x`, `x1p0`) and incomplete vendor tokens in `.riscv.attributes` parsing (#39 / Closes #32).
+
 ## [0.3.1] - 2026-12-28
 
 ### Added

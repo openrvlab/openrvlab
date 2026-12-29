@@ -20,7 +20,7 @@ def test_format_json_is_valid_and_has_no_ansi() -> None:
     assert ANSI_RE.search(rendered) is None
     parsed = json.loads(rendered)
     assert parsed["schema_version"] == "1.0"
-    assert parsed["openrv_version"] == "0.3.1"
+    assert parsed["openrv_version"] == "0.4.0"
     assert parsed["command"] == "inspect"
 
 
@@ -88,7 +88,7 @@ def test_format_text_isa_non_vector_omits_rvv_lines() -> None:
 def test_format_text_isa_vendor_vector_distinguishes_draft_rvv_0p7() -> None:
     env = {
         "schema_version": "1.0",
-        "openrv_version": "0.3.1",
+        "openrv_version": "0.4.0",
         "command": "isa",
         "input": {"path": "thead.elf"},
         "status": "success",

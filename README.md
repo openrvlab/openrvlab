@@ -1,6 +1,6 @@
 # OpenRV Lab
 
-**OpenRV Lab 0.3.1 — RISC-V Binary Intelligence**
+**OpenRV Lab 0.4.0 — RISC-V Binary Intelligence**
 
 > Explore. Analyze. Optimize. Validate.
 
@@ -8,14 +8,14 @@ OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF
 
 ---
 
-## Features (v0.3.1)
+## Features (v0.4.0)
 
 - **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, `.comment` producer metadata, and backend tool/version metadata.
 - **`rvkit isa <file.elf> [--format text|json]`** — Strictly separates:
-  - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser, including RVV 1.0 (`v`, `zve*`, `zvl*`).
+  - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser, including RVV 1.0 (`v`, `zve*`, `zvl*`) and vendor/draft extensions (`xthead*`, `xspacemit*`, distinguishing `XTheadVector` draft RVV 0.7.1 from RVV 1.0).
   - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, RVV instruction classes, decoding anomalies, and conservative extension hints).
-- **`rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`orange-pi-rv2`, `qemu-riscv64-virt`, `rv64gc`, `rv64gcv`, `rv64gc_zba_zbb`, `rv32imac`) or custom JSON profiles. List them with `rvkit validate --list-profiles`. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence.
-- **`rvkit compare <baseline.json> <candidate.json> [--format text|json]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings). Static comparisons do not imply runtime performance changes.
+- **`rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format text|json|summary]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`banana-pi-f3`, `orange-pi-rv2`, `qemu-riscv64-virt`, `rv32imac`, `rv64gc`, `rv64gc_zba_zbb`, `rv64gcv`, `rva23-baseline`, `visionfive2`) or custom JSON profiles. List them with `rvkit validate --list-profiles`. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence; pass `--strict` in CI to fail on `unknown`/`not_checked` rules too.
+- **`rvkit compare <baseline.json> <candidate.json> [--format text|json|summary]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings). Static comparisons do not imply runtime performance changes.
 - **`rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]`** — Runs repeatable timing benchmarks using argument arrays (`shell=False`), computing `min`/`median`/`mean`/`max`/`stdev` with explicit `native` vs `emulated` metadata and caveats.
 - **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
 - **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
@@ -52,9 +52,15 @@ rvkit validate tests/fixtures/rv64gc.elf --profile rv64gc
 rvkit validate tests/fixtures/rv64gc.elf --profile rv32imac --format json
 ```
 
+CI gating example (fail on `fail`, `unknown`, or `not_checked` rules and post a Markdown summary to GitHub Actions):
+
+```bash
+rvkit validate build/app.elf --profile banana-pi-f3 --strict --format summary >> "$GITHUB_STEP_SUMMARY"
+```
+
 Exit codes:
-- `0` — Success (all executed checks passed or no conflicts found)
-- `1` — Validation failure (one or more profile rules failed)
+- `0` — Success (all executed checks passed or no conflicts found; with `--strict`, no `unknown`/`not_checked` rules either)
+- `1` — Validation failure (one or more profile rules failed, or `--strict` encountered `unknown`/`not_checked`)
 - `2` — Operational or input error (missing file, non-ELF/malformed input, invalid profile, missing tools)
 
 ## Running tests
@@ -108,6 +114,7 @@ Check out [CONTRIBUTING.md](CONTRIBUTING.md) for our branch/PR workflow and test
 - [Cloud-V physical RISC-V validation](docs/hardware/cloud-v-validation.md)
 - [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
 - [Changelog](CHANGELOG.md)
+- [Release notes (0.4.0)](docs/releases/v0.4.0.md)
 - [Release notes (0.3.1)](docs/releases/0.3.1/0.3.1.md)
 - [Release notes (0.3.0)](docs/releases/0.3.0/0.3.0.md)
 - [Release notes (0.2.0)](docs/releases/0.2.0/0.2.0.md)
