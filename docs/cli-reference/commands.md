@@ -99,7 +99,7 @@ See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complet
 **Check statuses:**
 - `pass` — evidence satisfied the rule.
 - `fail` — evidence contradicted the rule (causes exit code `1`).
-- `unknown` — metadata was absent or unparseable, so the rule could not be proven true or false.
+- `unknown` — evidence was missing or incomplete (including undecoded instructions in static disassembly when a disallowed extension was not observed), so the rule could not be proven true or false.
 - `not_checked` — required backend/source was unavailable for that rule.
 
 > **Disclaimer:** A validation `pass` means available checks found no conflict with the selected profile. It does **not** prove the binary will execute on a physical CPU.

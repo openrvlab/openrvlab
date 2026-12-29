@@ -101,3 +101,67 @@ def test_evaluator_unknown_and_not_checked_when_evidence_missing() -> None:
     assert summary["unknown"] == 2
     assert summary["not_checked"] == 2
     assert summary["fail"] == 0
+
+
+def test_disallowed_observed_extension_with_partial_decode_is_unknown() -> None:
+    profile = {
+        "name": "strict-no-vector",
+        "expectations": {"disallowed_observed_extensions": ["v"]},
+    }
+    checks, summary = evaluate_profile(
+        profile,
+        header=None,
+        declared_attributes=None,
+        observed_disassembly={
+            "available": True,
+            "total_decoded_instructions": 2,
+            "decode_anomaly_count": 1,
+            "inferred_extension_names": ["I", "C"],
+        },
+        backends={},
+    )
+    assert checks[0]["status"] == "unknown"
+    assert summary["unknown"] == 1
+    assert summary["pass"] == 0
+
+
+def test_disallowed_observed_extension_detected_despite_decode_anomaly() -> None:
+    profile = {
+        "name": "strict-no-vector",
+        "expectations": {"disallowed_observed_extensions": ["v"]},
+    }
+    checks, summary = evaluate_profile(
+        profile,
+        header=None,
+        declared_attributes=None,
+        observed_disassembly={
+            "available": True,
+            "total_decoded_instructions": 2,
+            "decode_anomaly_count": 1,
+            "inferred_extension_names": ["I", "V"],
+        },
+        backends={},
+    )
+    assert checks[0]["status"] == "fail"
+    assert summary["fail"] == 1
+
+
+def test_disallowed_observed_extension_absent_with_clean_decode_passes() -> None:
+    profile = {
+        "name": "strict-no-vector",
+        "expectations": {"disallowed_observed_extensions": ["v"]},
+    }
+    checks, summary = evaluate_profile(
+        profile,
+        header=None,
+        declared_attributes=None,
+        observed_disassembly={
+            "available": True,
+            "total_decoded_instructions": 2,
+            "decode_anomaly_count": 0,
+            "inferred_extension_names": ["I", "C"],
+        },
+        backends={},
+    )
+    assert checks[0]["status"] == "pass"
+    assert summary["pass"] == 1

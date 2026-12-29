@@ -299,6 +299,7 @@ def evaluate_profile(
         else set()
     )
     obs_total = observed_disassembly.get("total_decoded_instructions") if obs_available else None
+    obs_anomalies = observed_disassembly.get("decode_anomaly_count", 0) if obs_available else 0
     for ext in expectations.get("disallowed_observed_extensions", []):
         ext_low = ext.lower()
         if not obs_available:
@@ -332,6 +333,26 @@ def evaluate_profile(
             )
             continue
         observed = ext_low in obs_names
+        # A positive observation proves a conflict, even with incomplete decoding.
+        # An absence of hints is inconclusive if any instruction failed to decode.
+        if not observed and obs_anomalies:
+            checks.append(
+                _check(
+                    rule_id=f"ext.disallowed_observed.{ext_low}",
+                    category="observed_disassembly",
+                    description=(
+                        f"Instructions associated with '{ext_low}' must not appear in static disassembly."
+                    ),
+                    status="unknown",
+                    expected=f"not_observed:{ext_low}",
+                    actual=None,
+                    evidence=(
+                        f"Static disassembly decoded {obs_total} instructions but encountered "
+                        f"{obs_anomalies} decode anomalies; cannot rule out usage of '{ext_low}'."
+                    ),
+                )
+            )
+            continue
         checks.append(
             _check(
                 rule_id=f"ext.disallowed_observed.{ext_low}",
