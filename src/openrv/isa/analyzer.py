@@ -202,9 +202,28 @@ def analyze_isa(
 
     declared_vec = declared.get("vector_attributes") or {}
     declared_has_rvv = bool(declared_vec.get("declared_vector_present"))
+    draft_rvv_0p7 = bool(declared_vec.get("draft_rvv_0p7_detected"))
+    vendor_vec_exts = declared_vec.get("vendor_vector_extensions") or []
     observed_vec = observed.get("vector_summary") or {}
     observed_vec_count = int(observed_vec.get("total_vector_instructions") or 0)
     decode_anomalies = int(observed.get("decode_anomaly_count") or 0)
+
+    if draft_rvv_0p7:
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="draft_rvv_0p7_declared",
+                message=(
+                    "Declared ELF attributes include draft RVV 0.7.1 vendor extension(s): "
+                    f"{', '.join(vendor_vec_exts)}. This is distinct from ratified RVV 1.0 "
+                    "('v', 'zve*', 'zvl*')."
+                ),
+                hint=(
+                    "Standard RVV 1.0 disassemblers may not decode XTheadVector instructions; "
+                    "use a vendor-aware toolchain if inspecting draft RVV 0.7.1 code."
+                ),
+            )
+        )
 
     if declared_has_rvv and observed.get("available"):
         if decode_anomalies > 0:

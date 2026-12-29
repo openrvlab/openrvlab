@@ -41,12 +41,19 @@ _VALID_ZVL_BITS = frozenset({32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 1638
 _ZVL_RE = re.compile(r"^zvl(\d+)b$")
 _OTHER_VECTOR_EXT_PREFIXES = ("zvf", "zvb", "zvk", "zvq", "zvt")
 
+# Draft / vendor vector extensions that must NOT be misclassified as ratified RVV 1.0.
+_DRAFT_RVV_0P7_EXTENSIONS = frozenset({"xtheadvector"})
+_VENDOR_VECTOR_PREFIXES = ("xtheadv", "xtheadzv", "xspacemitv", "xsmtvec")
+
 
 def extract_vector_attributes(parsed_arch: dict[str, Any] | None) -> dict[str, Any] | None:
     """Summarize declared RVV 1.0 extensions from a parsed ``Tag_RISCV_arch`` dict.
 
     Returns ``None`` if ``parsed_arch`` is ``None``. Never inspects disassembly
-    or merges observed instruction hints.
+    or merges observed instruction hints. Vendor/draft vector extensions (such as
+    ``xtheadvector`` for draft RVV 0.7.1) are reported separately under
+    ``vendor_vector_extensions`` and never set ``has_v_extension`` or
+    ``declared_vector_present``.
     """
     if parsed_arch is None:
         return None
@@ -61,8 +68,13 @@ def extract_vector_attributes(parsed_arch: dict[str, Any] | None) -> dict[str, A
     zve_extensions = sorted({n for n in ext_names if n in _VALID_ZVE_EXTENSIONS})
     zvl_pairs: list[tuple[int, str]] = []
     other_vector: set[str] = set()
+    vendor_vector: set[str] = set()
 
     for name in ext_names:
+        if name.startswith("x"):
+            if name in _DRAFT_RVV_0P7_EXTENSIONS or name.startswith(_VENDOR_VECTOR_PREFIXES):
+                vendor_vector.add(name)
+            continue
         zvl_match = _ZVL_RE.match(name)
         if zvl_match:
             bits = int(zvl_match.group(1))
@@ -80,6 +92,8 @@ def extract_vector_attributes(parsed_arch: dict[str, Any] | None) -> dict[str, A
     zvl_extensions = [name for _, name in zvl_pairs]
     min_vlen_bits = zvl_pairs[-1][0] if zvl_pairs else None
     other_vector_extensions = sorted(other_vector)
+    vendor_vector_extensions = sorted(vendor_vector)
+    draft_rvv_0p7_detected = any(n in _DRAFT_RVV_0P7_EXTENSIONS for n in vendor_vector_extensions)
     declared_vector_present = bool(
         has_v or zve_extensions or zvl_extensions or other_vector_extensions
     )
@@ -91,6 +105,8 @@ def extract_vector_attributes(parsed_arch: dict[str, Any] | None) -> dict[str, A
         "zvl_extensions": zvl_extensions,
         "min_vlen_bits": min_vlen_bits,
         "other_vector_extensions": other_vector_extensions,
+        "vendor_vector_extensions": vendor_vector_extensions,
+        "draft_rvv_0p7_detected": draft_rvv_0p7_detected,
         "declared_vector_present": declared_vector_present,
     }
 
@@ -185,6 +201,12 @@ def _parse_single_segment(
             multi_match = _MULTI_LETTER_RE.match(remainder)
             if multi_match:
                 m_name = multi_match.group(1)
+                if len(m_name) == 1:
+                    errors.append(f"Incomplete multi-letter extension prefix '{remainder}'.")
+                    break
+                if re.search(r"\d+p$", m_name):
+                    errors.append(f"Malformed version suffix in extension token '{remainder}'.")
+                    break
                 m_maj, m_min = multi_match.group(2), multi_match.group(3)
                 m_ver = f"{m_maj}.{m_min}" if m_maj is not None and m_min is not None else None
                 m_raw = f"{m_maj}p{m_min}" if m_maj is not None and m_min is not None else None
@@ -231,6 +253,7 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
             "g_shorthand": False,
             "extensions": [],
             "extension_names": [],
+            "vendor_extensions": [],
             "warnings": [],
             "errors": ["Empty or missing RISC-V arch attribute string."],
         }
@@ -247,6 +270,7 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
             "g_shorthand": False,
             "extensions": [],
             "extension_names": [],
+            "vendor_extensions": [],
             "warnings": [],
             "errors": [f"Invalid RISC-V arch string prefix or characters: '{arch_string}'."],
         }
@@ -263,6 +287,7 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
             "g_shorthand": False,
             "extensions": [],
             "extension_names": [],
+            "vendor_extensions": [],
             "warnings": [],
             "errors": [f"RISC-V arch string '{arch_string}' is missing base ISA (expected 'i' or 'e')."],
         }
@@ -297,6 +322,9 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
         ver_match = _VERSIONED_TOKEN_RE.match(seg)
         if ver_match and len(ver_match.group(1)) == 1:
             letter = ver_match.group(1)
+            if letter in ("z", "s", "x"):
+                errors.append(f"Incomplete multi-letter extension token '{seg}'.")
+                continue
             maj, minor = ver_match.group(2), ver_match.group(3)
             if letter not in _KNOWN_SINGLE_LETTERS:
                 warnings.append(f"Unrecognized single-letter RISC-V extension '{letter}'.")
@@ -314,6 +342,10 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
         if multi_match:
             name = multi_match.group(1)
             maj, minor = multi_match.group(2), multi_match.group(3)
+            # Reject bare multi-letter prefixes ("z", "s", "x").
+            if len(name) == 1:
+                errors.append(f"Incomplete multi-letter extension token '{seg}'.")
+                continue
             # Detect malformed trailing partial version like "zicsr2p".
             if re.search(r"\d+p$", name):
                 errors.append(f"Malformed version suffix in extension token '{seg}'.")
@@ -367,6 +399,13 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
                 f"Unrecognized RVV embedded vector extension '{name}' "
                 f"(known: {', '.join(sorted(_VALID_ZVE_EXTENSIONS))})."
             )
+        elif name in _DRAFT_RVV_0P7_EXTENSIONS:
+            warnings.append(
+                f"Vendor extension '{name}' implements draft RVV 0.7.1 and is NOT "
+                "ratified RVV 1.0 ('v', 'zve*', 'zvl*')."
+            )
+
+    vendor_extensions = sorted({ext["name"] for ext in extensions if ext["category"] == "x_vendor"})
 
     parsed_result = {
         "raw": arch_string,
@@ -377,6 +416,7 @@ def parse_riscv_arch_string(arch_string: str | None) -> dict[str, Any]:
         "g_shorthand": g_shorthand,
         "extensions": extensions,
         "extension_names": ext_names,
+        "vendor_extensions": vendor_extensions,
         "warnings": warnings,
         "errors": errors,
     }
