@@ -80,10 +80,19 @@ jobs:
             if [ -x ".venv/bin/rvkit" ] && [ -f "tests/fixtures/rv64gc.elf" ]; then
               .venv/bin/rvkit validate tests/fixtures/rv64gc.elf --profile rv64gc --format summary || true
             fi
+            if [ -f "${REPORT_DIR}/validation-report.md" ]; then
+              echo ""
+              echo "<details><summary>Full validation-report.md</summary>"
+              echo ""
+              cat "${REPORT_DIR}/validation-report.md"
+              echo ""
+              echo "</details>"
+            fi
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload hardware validation report
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: hw-report-${{ matrix.label }}
