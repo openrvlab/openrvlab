@@ -248,3 +248,159 @@ def test_step_elf_and_cli_envelopes(tmp_path: Path, capsys: pytest.CaptureFixtur
     bad.write_bytes(b"not elf")
     assert main(["runtime", "step", str(bad)]) == EXIT_ERROR
     capsys.readouterr()
+
+
+def test_interpreter_breakpoints_and_watchpoints(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _pack_insns(
+        [
+            _enc_i(10, 0, 0, 10, 0x13),         # 0x10000: addi a0, x0, 10
+            _enc_i(5, 10, 0, 10, 0x13),         # 0x10004: addi a0, a0, 5  -> 15
+            _enc_i(1, 10, 0, 10, 0x13),         # 0x10008: addi a0, a0, 1  -> 16
+            0x00100073,                         # 0x1000c: ebreak
+        ]
+    )
+    elf = tmp_path / "dbg.elf"
+    elf.write_bytes(_make_minimal_rv64_elf(code))
+
+    # Breakpoint at 0x10008 stops before executing 0x10008
+    env_bp = step_elf(elf, max_steps=20, breakpoints=["0x10008"])
+    assert env_bp["schema_version"] == "1.0"
+    assert env_bp["data"]["halt_reason"] == "breakpoint_hit"
+    assert env_bp["data"]["final_pc"] == 0x10008
+    assert env_bp["data"]["steps"] == 2
+    assert env_bp["data"]["registers"]["x10"] == 15
+
+    # Watchpoint on register a0 stops after first write to a0
+    env_wp = step_elf(elf, max_steps=20, watchpoints=["a0"])
+    assert env_wp["data"]["halt_reason"] == "watchpoint_hit"
+    assert env_wp["data"]["steps"] == 1
+    assert env_wp["data"]["watch_events"] == [
+        {"step": 1, "pc": 0x10000, "kind": "reg", "target": "a0", "before": 0, "after": 10}
+    ]
+
+    # CLI --break + --format jsonl emits valid JSONL trace lines
+    rc_jsonl = main(
+        ["runtime", "step", str(elf), "--break", "0x10008", "--trace", "--format", "jsonl"]
+    )
+    out_jsonl = capsys.readouterr().out.strip().splitlines()
+    assert rc_jsonl == EXIT_SUCCESS
+    assert len(out_jsonl) == 2
+    row0 = json.loads(out_jsonl[0])
+    row1 = json.loads(out_jsonl[1])
+    assert row0["pc"] == 0x10000 and row0["mnemonic"] == "addi"
+    assert row1["pc"] == 0x10004 and row1["reg_deltas"]["x10"]["after"] == 15
+
+    # CLI --trace text mode
+    rc_txt = main(["runtime", "step", str(elf), "--watch", "x10", "--trace"])
+    out_txt = capsys.readouterr().out
+    assert rc_txt == EXIT_SUCCESS
+    assert "0x10000:" in out_txt
+    assert "Watch Events:" in out_txt
+
+    # Invalid watchpoint returns exit 2
+    assert main(["runtime", "step", str(elf), "--watch", "not_a_reg"]) == EXIT_ERROR
+    capsys.readouterr()
+
+
+def test_interpreter_memory_watchpoint() -> None:
+    prog = [
+        _enc_i(7, 0, 0, 1, 0x13),               # addi x1, x0, 7
+        _enc_s(0, 1, 10, 3, 0x23),              # sd   x1, 0(x10)
+        _enc_i(8, 0, 0, 2, 0x13),               # addi x2, x0, 8 (must not execute)
+    ]
+    interp = RV64IMInterpreter(pc=0x10000)
+    interp.set_reg(10, 0x20000)
+    interp.load_bytes(0x10000, _pack_insns(prog))
+    res = interp.run(max_steps=10, watchpoints=[("mem", 0x20000, "0x20000")])
+    assert res["halt_reason"] == "watchpoint_hit"
+    assert res["steps"] == 2
+    assert res["watch_events"] == [
+        {"step": 2, "pc": 0x10004, "kind": "mem", "target": "0x20000", "before": 0, "after": 7}
+    ]
+
+
+def test_interpreter_rv64c_mixed_pc_progression() -> None:
+    # Encoded 16-bit RV64C sequence followed by a 32-bit RV64I addi and c.ebreak:
+    #   0x10000: c.nop          (0x0001) -> +2
+    #   0x10002: c.li   a0, 5   (0x4515) -> a0 = 5, +2
+    #   0x10004: c.addi a0, 3   (0x050d) -> a0 = 8, +2
+    #   0x10006: c.mv   a1, a0  (0x85aa) -> a1 = 8, +2
+    #   0x10008: c.add  a0, a1  (0x952e) -> a0 = 16, +2
+    #   0x1000a: c.sdsp a0, 0(sp) (0xe02a) -> [sp]=16, +2
+    #   0x1000c: c.ldsp a2, 0(sp) (0x6602) -> a2 = 16, +2
+    #   0x1000e: c.bnez a2, +4  (0xe609) -> skip 0x10010 (c.li a3, 9), land at 0x10012
+    #   0x10010: c.li   a3, 9   (0x46a5) -> skipped
+    #   0x10012: addi   a0, a0, 26 (32-bit!) -> a0 = 42, +4
+    #   0x10016: c.ebreak       (0x9002) -> halt
+    c_stream = (
+        struct.pack(
+            "<HHHHHHHHH",
+            0x0001,  # c.nop
+            0x4515,  # c.li a0, 5
+            0x050D,  # c.addi a0, 3
+            0x85AA,  # c.mv a1, a0
+            0x952E,  # c.add a0, a1
+            0xE02A,  # c.sdsp a0, 0(sp)
+            0x6602,  # c.ldsp a2, 0(sp)
+            0xE609,  # c.bnez a2, +4 (s0/x8? wait encode r_s1=a2 -> reg 12 -> bits[9:7]=4 -> 0xe611)
+            0x46A5,  # c.li a3, 9
+        )
+    )
+    # Encode c.bnez a2, +4: op=1, funct3=7, rs1'=a2(4), offset=+4 (imm[2:1]=2 at bits[4:3] -> 2 << 3)
+    c_bnez_a2_plus4 = (7 << 13) | (4 << 7) | (2 << 3) | 1
+    c_stream = struct.pack(
+        "<HHHHHHHHH",
+        0x0001,
+        0x4515,
+        0x050D,
+        0x85AA,
+        0x952E,
+        0xE02A,
+        0x6602,
+        c_bnez_a2_plus4,
+        0x46A5,
+    ) + struct.pack("<I", _enc_i(26, 10, 0, 10, 0x13)) + struct.pack("<H", 0x9002)
+
+    interp = RV64IMInterpreter(pc=0x10000, sp=0x30000)
+    interp.load_bytes(0x10000, c_stream)
+    res = interp.run(max_steps=30)
+
+    assert res["halted"] is True
+    assert res["halt_reason"] == "ebreak"
+    assert res["registers"]["x10"] == 42
+    assert res["registers"]["x11"] == 8
+    assert res["registers"]["x12"] == 16
+    assert res["registers"]["x13"] == 0
+    assert res["histogram"]["c.nop"] == 1
+    assert res["histogram"]["c.li"] == 1
+    assert res["histogram"]["c.addi"] == 1
+    assert res["histogram"]["c.mv"] == 1
+    assert res["histogram"]["c.add"] == 1
+    assert res["histogram"]["c.sdsp"] == 1
+    assert res["histogram"]["c.ldsp"] == 1
+    assert res["histogram"]["c.bnez"] == 1
+    assert res["histogram"]["addi"] == 1
+    assert res["histogram"]["c.ebreak"] == 1
+
+
+def test_interpreter_rvv_opcode_emits_clean_diagnostic(tmp_path: Path) -> None:
+    # vsetvli a0, a1, e32, m1, ta, ma (opcode 0x57)
+    vsetvli = 0x0D05F557
+    elf_opv = tmp_path / "rvv_opv.elf"
+    elf_opv.write_bytes(_make_minimal_rv64_elf(struct.pack("<I", vsetvli)))
+    env_opv = step_elf(elf_opv, max_steps=10)
+    assert env_opv["schema_version"] == "1.0"
+    assert env_opv["data"]["halted"] is True
+    assert env_opv["data"]["halt_reason"] == "unsupported_rvv_instruction"
+    assert env_opv["data"]["histogram"] == {"rvv_unsupported": 1}
+    assert any(d["code"] == "unsupported_rvv_instruction" for d in env_opv["diagnostics"])
+
+    # vle32.v v0, (a0) (opcode 0x07, funct3=6)
+    vle32 = 0x02056007
+    elf_ld = tmp_path / "rvv_ld.elf"
+    elf_ld.write_bytes(_make_minimal_rv64_elf(struct.pack("<I", vle32)))
+    env_ld = step_elf(elf_ld, max_steps=10)
+    assert env_ld["data"]["halt_reason"] == "unsupported_rvv_instruction"
+    assert any(d["code"] == "unsupported_rvv_instruction" for d in env_ld["diagnostics"])
