@@ -621,6 +621,14 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
         hist = data.get("histogram") or {}
         if hist:
             lines.append("Histogram:   " + ", ".join(f"{k}:{v}" for k, v in hist.items()))
+        watch_events = data.get("watch_events") or []
+        if watch_events:
+            lines.extend(["", "Watch Events:"])
+            for ev in watch_events:
+                lines.append(
+                    f"  step={ev['step']} pc=0x{ev['pc']:x} {ev['kind']}:{ev['target']} "
+                    f"{ev['before']} -> {ev['after']}"
+                )
 
     caveats = data.get("caveats") or []
     if caveats:

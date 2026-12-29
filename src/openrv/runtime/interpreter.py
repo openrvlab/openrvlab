@@ -18,6 +18,70 @@ from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, Diagnostic, build_e
 _MASK64 = (1 << 64) - 1
 _MASK32 = (1 << 32) - 1
 
+_ABI_REG_MAP: dict[str, int] = {
+    "zero": 0,
+    "ra": 1,
+    "sp": 2,
+    "gp": 3,
+    "tp": 4,
+    "t0": 5,
+    "t1": 6,
+    "t2": 7,
+    "s0": 8,
+    "fp": 8,
+    "s1": 9,
+    "a0": 10,
+    "a1": 11,
+    "a2": 12,
+    "a3": 13,
+    "a4": 14,
+    "a5": 15,
+    "a6": 16,
+    "a7": 17,
+    "s2": 18,
+    "s3": 19,
+    "s4": 20,
+    "s5": 21,
+    "s6": 22,
+    "s7": 23,
+    "s8": 24,
+    "s9": 25,
+    "s10": 26,
+    "s11": 27,
+    "t3": 28,
+    "t4": 29,
+    "t5": 30,
+    "t6": 31,
+}
+
+
+def parse_addr(spec: str) -> int:
+    """Parse a hex (``0x...``) or decimal address string."""
+    val = int(spec.strip(), 0)
+    if val < 0:
+        raise ValueError(f"Address must be non-negative: {spec!r}")
+    return _u64(val)
+
+
+def parse_watch_spec(spec: str) -> tuple[str, int, str]:
+    """Parse a watchpoint spec into ``(kind, value, label)``.
+
+    Accepts register names (``x10``, ``a0``, ``sp``) or hex/decimal memory
+    addresses (``0x20000``).
+    """
+    token = spec.strip().lower()
+    if not token:
+        raise ValueError("Watchpoint specifier must not be empty.")
+    if token in _ABI_REG_MAP:
+        return ("reg", _ABI_REG_MAP[token], token)
+    if token.startswith("x") and token[1:].isdigit():
+        idx = int(token[1:], 10)
+        if 0 <= idx <= 31:
+            return ("reg", idx, f"x{idx}")
+        raise ValueError(f"Register index out of range (x0-x31): {spec!r}")
+    addr = parse_addr(token)
+    return ("mem", addr, f"0x{addr:x}")
+
 
 def _u64(val: int) -> int:
     return val & _MASK64
@@ -416,12 +480,51 @@ class RV64IMInterpreter:
             "halted": self.halted,
         }
 
-    def run(self, *, max_steps: int = 1000) -> dict[str, Any]:
-        """Run up to ``max_steps`` instructions and return full execution summary."""
+    def run(
+        self,
+        *,
+        max_steps: int = 1000,
+        breakpoints: set[int] | None = None,
+        watchpoints: list[tuple[str, int, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Run up to ``max_steps`` instructions with optional breakpoints/watchpoints."""
+        bp_set = breakpoints or set()
+        watches = watchpoints or []
         trace: list[dict[str, Any]] = []
+        watch_events: list[dict[str, Any]] = []
+
         while not self.halted and self.steps < max_steps:
-            trace.append(self.step())
-        if not self.halted and self.steps >= max_steps:
+            if self.pc in bp_set:
+                self.halt_reason = "breakpoint_hit"
+                break
+
+            before_watch = [
+                self.get_reg(val) if kind == "reg" else self.read_u(val, 8)
+                for kind, val, _label in watches
+            ]
+            event = self.step()
+            trace.append(event)
+
+            triggered = False
+            for (kind, val, label), before_val in zip(watches, before_watch):
+                after_val = self.get_reg(val) if kind == "reg" else self.read_u(val, 8)
+                if after_val != before_val:
+                    watch_events.append(
+                        {
+                            "step": self.steps,
+                            "pc": event["pc"],
+                            "kind": kind,
+                            "target": label,
+                            "before": before_val,
+                            "after": after_val,
+                        }
+                    )
+                    triggered = True
+            if triggered and not self.halted:
+                self.halt_reason = "watchpoint_hit"
+                break
+
+        if not self.halted and self.halt_reason is None and self.steps >= max_steps:
             self.halt_reason = "step_limit_reached"
         return {
             "steps": self.steps,
@@ -430,6 +533,7 @@ class RV64IMInterpreter:
             "halt_reason": self.halt_reason,
             "registers": {f"x{i}": self.regs[i] for i in range(32)},
             "histogram": dict(self.histogram.most_common()),
+            "watch_events": watch_events,
             "trace": trace,
         }
 
@@ -439,10 +543,24 @@ def step_elf(
     *,
     max_steps: int = 100,
     sp_init: int = 0x7FFF0000,
+    breakpoints: list[str] | None = None,
+    watchpoints: list[str] | None = None,
 ) -> dict[str, Any]:
     """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
     path_str = str(elf_path)
     path = Path(elf_path)
+
+    try:
+        bp_set = {parse_addr(b) for b in (breakpoints or [])}
+        watch_specs = [parse_watch_spec(w) for w in (watchpoints or [])]
+    except ValueError as exc:
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[Diagnostic(level="error", code="invalid_debug_spec", message=str(exc))],
+        )
 
     if not path.is_file():
         return build_envelope(
@@ -512,7 +630,7 @@ def step_elf(
             interp.load_bytes(p_vaddr, raw[p_offset : p_offset + p_filesz])
             loaded_segments += 1
 
-    result = interp.run(max_steps=max_steps)
+    result = interp.run(max_steps=max_steps, breakpoints=bp_set, watchpoints=watch_specs)
     return build_envelope(
         command="runtime",
         input_path=path_str,
@@ -522,6 +640,7 @@ def step_elf(
             "experimental": True,
             "entry_point": e_entry,
             "loaded_segments": loaded_segments,
+            "breakpoints": [f"0x{addr:x}" for addr in sorted(bp_set)],
             **result,
             "caveats": [
                 "Experimental RV64I/RV64IM interpreter prototype only (32-bit uncompressed instructions; no RV64C/A/F/D/V or Linux syscalls)."

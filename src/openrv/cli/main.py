@@ -344,9 +344,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum instructions to execute (default: 100).",
     )
     rt_step.add_argument(
+        "--break",
+        dest="breakpoints",
+        action="append",
+        default=[],
+        help="Breakpoint PC address (hex or decimal; repeatable).",
+    )
+    rt_step.add_argument(
+        "--watch",
+        dest="watchpoints",
+        action="append",
+        default=[],
+        help="Watchpoint register (e.g. x10, a0) or memory address (hex/dec; repeatable).",
+    )
+    rt_step.add_argument(
+        "--trace",
+        action="store_true",
+        help="Emit per-instruction trace lines (text or JSONL with --format jsonl).",
+    )
+    rt_step.add_argument(
         "--format",
         dest="output_format",
-        choices=("text", "json"),
+        choices=("text", "json", "jsonl"),
         default="text",
         help="Output format (default: text).",
     )
@@ -447,7 +466,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 timeout=args.timeout,
             )
         elif args.runtime_command == "step":
-            envelope = step_elf(args.file, max_steps=args.max_steps)
+            envelope = step_elf(
+                args.file,
+                max_steps=args.max_steps,
+                breakpoints=args.breakpoints,
+                watchpoints=args.watchpoints,
+            )
+            if args.output_format == "jsonl":
+                import json as _json
+
+                if envelope.get("status") == STATUS_ERROR:
+                    sys.stderr.write(format_text(envelope) + "\n")
+                    return EXIT_ERROR
+                for entry in (envelope.get("data") or {}).get("trace") or []:
+                    sys.stdout.write(_json.dumps(entry) + "\n")
+                return EXIT_SUCCESS
+            if args.trace and args.output_format == "text":
+                for entry in (envelope.get("data") or {}).get("trace") or []:
+                    deltas = ", ".join(
+                        f"{reg}:{d['before']}->{d['after']}"
+                        for reg, d in (entry.get("reg_deltas") or {}).items()
+                    )
+                    suffix = f"  [{deltas}]" if deltas else ""
+                    sys.stdout.write(
+                        f"0x{entry['pc']:x}: {entry['insn']} {entry['mnemonic']}{suffix}\n"
+                    )
         else:
             parser.error(f"Unknown runtime subcommand: {args.runtime_command}")
             return EXIT_ERROR
