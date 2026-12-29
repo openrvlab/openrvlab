@@ -298,8 +298,102 @@ def _format_compiler_summary(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _format_runtime_summary(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data") or {}
+    sub = data.get("subcommand", "unknown")
+    diagnostics = envelope.get("diagnostics") or []
+
+    if sub != "diff":
+        return "\n".join(
+            [
+                f"### `rvkit runtime {sub}` — {str(envelope.get('status', 'unknown')).upper()}",
+                *_format_diagnostics_md(diagnostics),
+            ]
+        )
+
+    static = data.get("static") or {}
+    dyn = data.get("dynamic") or {}
+    comp = data.get("comparison") or {}
+    lines = [
+        f"### `rvkit runtime diff` — {str(envelope.get('status', 'unknown')).upper()}",
+        "",
+        f"- **File:** `{_cell((envelope.get('input') or {}).get('path'))}`",
+        f"- **Static source:** `{_cell(static.get('source'))}`",
+        f"- **Dynamic source:** `{_cell(dyn.get('source'))}`",
+    ]
+    rows = comp.get("rows") or []
+    if rows:
+        lines.extend(
+            [
+                "",
+                "| Metric | Static (`static_disassembly`) | Dynamic | Ratio |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+        )
+        for row in rows:
+            lines.append(
+                f"| `{_cell(row.get('metric'))}` | {_cell(row.get('static_value'))} | "
+                f"{_cell(row.get('dynamic_value'))} ({_cell(row.get('dynamic_label'))}) | "
+                f"{_cell(row.get('dynamic_to_static_ratio'))} |"
+            )
+    top = static.get("top_mnemonics") or []
+    if top:
+        lines.extend(
+            [
+                "",
+                "| Mnemonic | Static Count | Static Share | Dynamic Share |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+        )
+        for row in top[:10]:
+            lines.append(
+                f"| `{_cell(row.get('mnemonic'))}` | {row.get('static_count')} | "
+                f"{row.get('static_share_pct')}% | n/a |"
+            )
+    lines.extend(_format_diagnostics_md(diagnostics))
+    lines.extend(["", "> Static instruction counts are NOT runtime execution counts."])
+    return "\n".join(lines)
+
+
+def _format_doctor_summary(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data") or {}
+    host = data.get("host") or {}
+    caps = data.get("capabilities") or {}
+    summary = data.get("summary") or {}
+    lines = [
+        "### `rvkit doctor`",
+        "",
+        (
+            f"- **Host:** `{_cell(host.get('os'))} {_cell(host.get('kernel'))}` "
+            f"(`{_cell(host.get('arch'))}`), Python `{_cell(host.get('python_version'))}`"
+        ),
+        f"- **Tools:** {summary.get('found', 0)}/{summary.get('total', 0)} found",
+        "",
+        "| Capability | Available |",
+        "| --- | :---: |",
+    ]
+    for cap, ok in caps.items():
+        lines.append(f"| `{cap}` | {'yes' if ok else 'no'} |")
+    lines.extend(
+        [
+            "",
+            "| Tool | Category | Status | Version / Install Hint |",
+            "| --- | --- | --- | --- |",
+        ]
+    )
+    for tool in data.get("tools") or []:
+        if tool.get("found"):
+            detail = _cell(tool.get("version"))
+            status = "found"
+        else:
+            detail = f"`{_cell(tool.get('install_hint'))}`"
+            status = "missing"
+        lines.append(f"| `{_cell(tool.get('name'))}` | `{_cell(tool.get('category'))}` | {status} | {detail} |")
+    return "\n".join(lines)
+
+
 def format_summary(envelope: dict[str, Any]) -> str:
-    """Format a `validate`, `compare`, or `compiler` envelope as a compact Markdown summary."""
+    """Format a `validate`, `compare`, `compiler`, `runtime`, or `doctor` envelope as Markdown."""
     command = envelope.get("command")
     if command == "validate":
         return _format_validate_summary(envelope)
@@ -307,6 +401,11 @@ def format_summary(envelope: dict[str, Any]) -> str:
         return _format_compare_summary(envelope)
     if command == "compiler":
         return _format_compiler_summary(envelope)
+    if command == "runtime":
+        return _format_runtime_summary(envelope)
+    if command == "doctor":
+        return _format_doctor_summary(envelope)
     raise ValueError(
-        f"Summary format is only supported for 'validate', 'compare', and 'compiler', got '{command}'."
+        "Summary format is only supported for 'validate', 'compare', 'compiler', 'runtime', "
+        f"and 'doctor', got '{command}'."
     )

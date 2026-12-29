@@ -14,8 +14,10 @@ from openrv.binary.inspector import inspect_elf
 from openrv.compare.engine import compare_reports
 from openrv.compiler.detect import detect_toolchains
 from openrv.compiler.runner import build_source, run_matrix
+from openrv.runtime.diff import diff_static_dynamic
 from openrv.runtime.interpreter import step_elf
 from openrv.runtime.profiler import profile_binary
+from openrv.core.doctor import run_doctor
 from openrv.core.models import (
     EXIT_ERROR,
     EXIT_SUCCESS,
@@ -370,6 +372,44 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text).",
     )
 
+    rt_diff = runtime_sub.add_parser(
+        "diff",
+        help="[experimental] Compare static disassembly counts against dynamic profile counts.",
+    )
+    rt_diff.add_argument("binary", help="Path to the target executable/ELF to inspect and profile.")
+    rt_diff.add_argument(
+        "--mode",
+        choices=("auto", "native", "emulated"),
+        default="auto",
+        help="Profiling backend selection (default: auto).",
+    )
+    rt_diff.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        help="Timeout in seconds (default: 30.0).",
+    )
+    rt_diff.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "summary"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    # doctor
+    doctor_p = subparsers.add_parser(
+        "doctor",
+        help="Diagnose host environment, ELF backends, compilers, MLIR, and runtime tools.",
+    )
+    doctor_p.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "summary"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     return parser
 
 
@@ -491,9 +531,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                     sys.stdout.write(
                         f"0x{entry['pc']:x}: {entry['insn']} {entry['mnemonic']}{suffix}\n"
                     )
+        elif args.runtime_command == "diff":
+            envelope = diff_static_dynamic(
+                args.binary,
+                mode=args.mode,
+                target_args=passthrough_args,
+                search_path=search_path,
+                timeout=args.timeout,
+            )
         else:
             parser.error(f"Unknown runtime subcommand: {args.runtime_command}")
             return EXIT_ERROR
+    elif args.command == "doctor":
+        envelope = run_doctor(search_path=search_path)
     else:
         parser.error(f"Unknown command: {args.command}")
         return EXIT_ERROR
