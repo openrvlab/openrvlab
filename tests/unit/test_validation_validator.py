@@ -149,3 +149,60 @@ def test_validate_rv64gcv_against_rva23_baseline() -> None:
     assert by_id["ext.required.zba"] == "fail"
     assert by_id["ext.required.zbb"] == "fail"
     assert by_id["ext.required.zbs"] == "fail"
+
+
+def test_validate_strict_mode_with_all_pass_succeeds() -> None:
+    env = validate_elf(FIXTURES / "rv64gc.elf", "rv64gc", strict=True)
+    assert env["schema_version"] == "1.0"
+    assert env["status"] == STATUS_SUCCESS
+    assert env["data"]["result"] == "pass"
+    assert env["data"]["strict"] is True
+    assert env["data"]["summary"]["unknown"] == 0
+    assert env["data"]["summary"]["not_checked"] == 0
+
+
+def test_validate_strict_mode_fails_on_unknown_rules(monkeypatch) -> None:
+    from openrv.core.models import BackendTool
+    from openrv.core.runner import CommandResult
+
+    fake_readelf = BackendTool(role="readelf", name="readelf", path="/bin/readelf", flavor="gnu", version="2.46")
+    fake_objdump = BackendTool(role="objdump", name="objdump", path="/bin/objdump", flavor="gnu", version="2.46")
+
+    def fake_discover(role, search_path=None):
+        return fake_readelf if role == "readelf" else fake_objdump
+
+    def fake_run(args, timeout=30.0):
+        if "-h" in args:
+            return CommandResult(
+                command=list(args),
+                returncode=0,
+                stdout=(
+                    "ELF Header:\n"
+                    "  Class:                             ELF64\n"
+                    "  Data:                              2's complement, little endian\n"
+                    "  Machine:                           RISC-V\n"
+                    "  Flags:                             0x5, RVC, double-float ABI\n"
+                ),
+                stderr="",
+            )
+        if "-A" in args:
+            # Missing .riscv.attributes triggers 'unknown' rules.
+            return CommandResult(command=list(args), returncode=0, stdout="", stderr="")
+        return CommandResult(command=list(args), returncode=0, stdout="   1000:\t8082\tret\n", stderr="")
+
+    monkeypatch.setattr("openrv.validation.validator.discover_tool", fake_discover)
+    monkeypatch.setattr("openrv.validation.validator.run_tool", fake_run)
+
+    env_default = validate_elf(FIXTURES / "rv64gc.elf", "rv64gc", strict=False)
+    assert env_default["status"] == STATUS_SUCCESS
+    assert env_default["data"]["result"] == "pass"
+    assert env_default["data"]["strict"] is False
+    assert env_default["data"]["summary"]["fail"] == 0
+    assert env_default["data"]["summary"]["unknown"] > 0
+
+    env_strict = validate_elf(FIXTURES / "rv64gc.elf", "rv64gc", strict=True)
+    assert env_strict["schema_version"] == "1.0"
+    assert env_strict["status"] == STATUS_VALIDATION_FAILED
+    assert env_strict["data"]["result"] == "fail"
+    assert env_strict["data"]["strict"] is True
+    assert any(d["code"] == "strict_validation_failed" for d in env_strict["diagnostics"])

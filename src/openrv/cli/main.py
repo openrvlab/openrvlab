@@ -115,6 +115,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="List all built-in target profiles and exit 0.",
     )
     validate_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail validation (exit 1) if any rule evaluates to 'unknown' or 'not_checked'.",
+    )
+    validate_p.add_argument(
         "--format",
         dest="output_format",
         choices=("text", "json", "summary"),
@@ -220,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 except SystemExit as exc:
                     return exc.code if isinstance(exc.code, int) else EXIT_ERROR
-            envelope = validate_elf(args.file, args.profile, search_path=search_path)
+            envelope = validate_elf(args.file, args.profile, search_path=search_path, strict=args.strict)
     elif args.command == "compare":
         envelope = compare_reports(args.baseline, args.candidate)
     elif args.command == "bench":

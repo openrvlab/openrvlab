@@ -28,6 +28,7 @@ def validate_elf(
     *,
     search_path: str | None = None,
     timeout: float = 30.0,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Validate an ELF binary against a built-in or custom JSON target profile."""
     input_str = str(path)
@@ -168,7 +169,8 @@ def validate_elf(
         backends=backends_dict,
     )
 
-    if summary["unknown"] > 0 or summary["not_checked"] > 0:
+    incomplete_count = summary["unknown"] + summary["not_checked"]
+    if incomplete_count > 0:
         diagnostics.append(
             Diagnostic(
                 level="warning",
@@ -180,7 +182,22 @@ def validate_elf(
             )
         )
 
-    status = STATUS_VALIDATION_FAILED if summary["fail"] > 0 else STATUS_SUCCESS
+    strict_failed = strict and summary["fail"] == 0 and incomplete_count > 0
+    if strict_failed:
+        diagnostics.append(
+            Diagnostic(
+                level="error",
+                code="strict_validation_failed",
+                message=(
+                    "Strict mode failed validation due to "
+                    f"{summary['unknown']} 'unknown' and {summary['not_checked']} 'not_checked' check(s)."
+                ),
+                hint="Resolve incomplete evidence or re-run without --strict to allow unknown/not_checked checks.",
+            )
+        )
+
+    failed = summary["fail"] > 0 or strict_failed
+    status = STATUS_VALIDATION_FAILED if failed else STATUS_SUCCESS
 
     data: dict[str, Any] = {
         "backend": backends_dict,
@@ -190,7 +207,8 @@ def validate_elf(
             "source": profile_source,
             "schema_version": profile.get("schema_version"),
         },
-        "result": "fail" if summary["fail"] > 0 else "pass",
+        "strict": strict,
+        "result": "fail" if failed else "pass",
         "summary": summary,
         "checks": checks,
         "disclaimer": VALIDATION_DISCLAIMER,
