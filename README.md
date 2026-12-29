@@ -1,6 +1,6 @@
 # OpenRV Lab
 
-**OpenRV Lab 0.4.0 — RISC-V Binary Intelligence**
+**OpenRV Lab 0.5.0 — RISC-V Binary Intelligence**
 
 > Explore. Analyze. Optimize. Validate.
 
@@ -8,19 +8,20 @@ OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF
 
 ---
 
-## Features (v0.4.0)
+## Features (v0.5.0)
 
-- **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, `.comment` producer metadata, and backend tool/version metadata.
+- **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, `.comment` producer metadata, DWARF `DW_AT_producer` flags (`not_checked` / `producer_flags: null` when absent), ELF notes (`.note.gnu.build-id`, `.note.ABI-tag`), explicit linker hints (`ld.bfd`, `ld.lld`, `gold`), and backend tool/version metadata.
 - **`rvkit isa <file.elf> [--format text|json]`** — Strictly separates:
   - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser, including RVV 1.0 (`v`, `zve*`, `zvl*`) and vendor/draft extensions (`xthead*`, `xspacemit*`, distinguishing `XTheadVector` draft RVV 0.7.1 from RVV 1.0).
   - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, RVV instruction classes, decoding anomalies, and conservative extension hints).
 - **`rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format text|json|summary]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`banana-pi-f3`, `orange-pi-rv2`, `qemu-riscv64-virt`, `rv32imac`, `rv64gc`, `rv64gc_zba_zbb`, `rv64gcv`, `rva23-baseline`, `visionfive2`) or custom JSON profiles. List them with `rvkit validate --list-profiles`. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence; pass `--strict` in CI to fail on `unknown`/`not_checked` rules too.
 - **`rvkit compare <baseline.json> <candidate.json> [--format text|json|summary]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings). Static comparisons do not imply runtime performance changes.
+- **`rvkit compiler {detect,build,matrix}`** — Probes available host/cross toolchains (`gcc`, `clang`, `llc`, `opt`, `mlir-opt`, `mlir-translate`, `ld.lld`), runs profile-driven builds followed automatically by `rvkit isa` and `rvkit validate --strict`, and builds/compares toolchain × profile matrices (`--format text|json|summary`).
 - **`rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]`** — Runs repeatable timing benchmarks using argument arrays (`shell=False`), computing `min`/`median`/`mean`/`max`/`stdev` with explicit `native` vs `emulated` metadata and caveats.
 - **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
 - **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
 
-> **Deferred:** Any LLVM/MLIR/JIT compiler or runtime code remains intentionally deferred so the core toolkit stays small, focused, and reliable.
+> **Deferred:** Runtime/JIT research experiments remain deferred. For optional MLIR → LLVM IR → RV64GCV lowering (`mlir-opt`, `mlir-translate`, `llc`), see [`integrations/mlir/`](integrations/mlir/README.md) — core `rvkit` retains zero mandatory C++, LLVM, or MLIR dependencies.
 
 ---
 
@@ -114,6 +115,7 @@ Check out [CONTRIBUTING.md](CONTRIBUTING.md) for our branch/PR workflow and test
 - [Cloud-V physical RISC-V validation](docs/hardware/cloud-v-validation.md)
 - [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
 - [Changelog](CHANGELOG.md)
+- [Release notes (0.5.0)](docs/releases/0.5.0/0.5.0.md)
 - [Release notes (0.4.0)](docs/releases/0.4.0/0.4.0.md)
 - [Release notes (0.3.1)](docs/releases/0.3.1/0.3.1.md)
 - [Release notes (0.3.0)](docs/releases/0.3.0/0.3.0.md)

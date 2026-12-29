@@ -4,6 +4,15 @@ All notable changes to OpenRV Lab are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-29
+
+### Added
+- Deeper ELF/compiler/linker metadata in `rvkit inspect` (#51 / Closes #43): DWARF `DW_AT_producer` flag parsing, `.note.gnu.build-id`, `.note.ABI-tag`, explicit linker hints (`ld.bfd`, `ld.lld`, `gold`), and `status: "not_checked"` / `producer_flags: null` when debug info is absent.
+- `rvkit compiler {detect,build,matrix}` commands under `src/openrv/compiler/` (#52 / Closes #44) with profile-driven flag derivation, `shell=False` execution, post-build `isa` + `validate --strict`, and pairwise `compare` matrix summaries.
+- Optional MLIR-to-RISC-V lowering helper under `integrations/mlir/` (`mlir-opt` → `mlir-translate` → `llc -march=riscv64 -mattr=+v`) with zero mandatory core dependencies and `missing_tool` handling (#53 / Closes #45).
+- Self-contained GCC vs. Clang regression fixtures (`tests/fixtures/compiler/`) and matrix/parity/strip regression tests (#54 / Closes #46).
+- Cloud-V CI artifact upload resilience (`continue-on-error: true` + collapsible `validation-report.md` in `$GITHUB_STEP_SUMMARY`) (#55).
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

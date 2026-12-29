@@ -191,7 +191,7 @@ def test_run_matrix_and_cli_summary(
         exts = ["i", "m", "a", "f", "d", "c", "v"] if is_vec else ["i", "m", "a", "f", "d", "c"]
         return {
             "schema_version": "1.0",
-            "openrv_version": "0.4.0",
+            "openrv_version": "0.5.0",
             "command": "isa",
             "input": {"path": str(path)},
             "status": STATUS_SUCCESS,
