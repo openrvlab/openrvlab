@@ -28,6 +28,7 @@ from openrv.core.models import (
     build_envelope,
 )
 from openrv.isa.analyzer import analyze_isa
+from openrv.reporting.html_formatter import format_html
 from openrv.reporting.json_formatter import format_json
 from openrv.reporting.summary_formatter import format_summary
 from openrv.reporting.text_formatter import format_text
@@ -46,6 +47,9 @@ def _exit_code_for_status(status: str) -> int:
 def _emit(envelope: dict[str, Any], output_format: str) -> None:
     if output_format == "json":
         sys.stdout.write(format_json(envelope) + "\n")
+    elif output_format == "html":
+        stream = sys.stderr if envelope.get("status") == STATUS_ERROR else sys.stdout
+        stream.write(format_html(envelope) + "\n")
     elif output_format == "summary":
         stream = sys.stderr if envelope.get("status") == STATUS_ERROR else sys.stdout
         stream.write(format_summary(envelope) + "\n")
@@ -143,7 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare_p.add_argument(
         "--format",
         dest="output_format",
-        choices=("text", "json", "summary"),
+        choices=("text", "json", "summary", "html"),
         default="text",
         help="Output format (default: text).",
     )
@@ -327,7 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     comp_matrix.add_argument(
         "--format",
         dest="output_format",
-        choices=("text", "json", "summary"),
+        choices=("text", "json", "summary", "html"),
         default="text",
         help="Output format (default: text).",
     )
