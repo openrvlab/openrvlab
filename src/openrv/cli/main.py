@@ -14,6 +14,8 @@ from openrv.binary.inspector import inspect_elf
 from openrv.compare.engine import compare_reports
 from openrv.compiler.detect import detect_toolchains
 from openrv.compiler.runner import build_source, run_matrix
+from openrv.runtime.interpreter import step_elf
+from openrv.runtime.profiler import profile_binary
 from openrv.core.models import (
     EXIT_ERROR,
     EXIT_SUCCESS,
@@ -298,6 +300,57 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text).",
     )
 
+    # runtime (experimental)
+    runtime_p = subparsers.add_parser(
+        "runtime",
+        help="[experimental] Dynamic profiling wrapper and minimal RV64I/RV64IM step interpreter.",
+    )
+    runtime_sub = runtime_p.add_subparsers(dest="runtime_command", required=True)
+
+    rt_profile = runtime_sub.add_parser(
+        "profile",
+        help="[experimental] Profile a binary with perf stat or qemu-riscv64 alongside static counts.",
+    )
+    rt_profile.add_argument("binary", help="Path to the target executable/ELF to profile.")
+    rt_profile.add_argument(
+        "--mode",
+        choices=("auto", "native", "emulated"),
+        default="auto",
+        help="Profiling backend selection (default: auto).",
+    )
+    rt_profile.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        help="Timeout in seconds (default: 30.0).",
+    )
+    rt_profile.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    rt_step = runtime_sub.add_parser(
+        "step",
+        help="[experimental] Step a small static/no_std RV64I/RV64IM ELF in the minimal interpreter.",
+    )
+    rt_step.add_argument("file", help="Path to the little-endian ELF64 RISC-V binary.")
+    rt_step.add_argument(
+        "--max-steps",
+        type=int,
+        default=100,
+        help="Maximum instructions to execute (default: 100).",
+    )
+    rt_step.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     return parser
 
 
@@ -383,6 +436,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             parser.error(f"Unknown compiler subcommand: {args.compiler_command}")
+            return EXIT_ERROR
+    elif args.command == "runtime":
+        if args.runtime_command == "profile":
+            envelope = profile_binary(
+                args.binary,
+                mode=args.mode,
+                target_args=passthrough_args,
+                search_path=search_path,
+                timeout=args.timeout,
+            )
+        elif args.runtime_command == "step":
+            envelope = step_elf(args.file, max_steps=args.max_steps)
+        else:
+            parser.error(f"Unknown runtime subcommand: {args.runtime_command}")
             return EXIT_ERROR
     else:
         parser.error(f"Unknown command: {args.command}")
