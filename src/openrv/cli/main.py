@@ -23,6 +23,7 @@ from openrv.core.models import (
 )
 from openrv.isa.analyzer import analyze_isa
 from openrv.reporting.json_formatter import format_json
+from openrv.reporting.summary_formatter import format_summary
 from openrv.reporting.text_formatter import format_text
 from openrv.validation.loader import list_builtin_profile_details, list_builtin_profiles
 from openrv.validation.validator import validate_elf
@@ -39,6 +40,9 @@ def _exit_code_for_status(status: str) -> int:
 def _emit(envelope: dict[str, Any], output_format: str) -> None:
     if output_format == "json":
         sys.stdout.write(format_json(envelope) + "\n")
+    elif output_format == "summary":
+        stream = sys.stderr if envelope.get("status") == STATUS_ERROR else sys.stdout
+        stream.write(format_summary(envelope) + "\n")
     else:
         stream = sys.stderr if envelope.get("status") == STATUS_ERROR else sys.stdout
         stream.write(format_text(envelope) + "\n")
@@ -111,9 +115,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="List all built-in target profiles and exit 0.",
     )
     validate_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail validation (exit 1) if any rule evaluates to 'unknown' or 'not_checked'.",
+    )
+    validate_p.add_argument(
         "--format",
         dest="output_format",
-        choices=("text", "json"),
+        choices=("text", "json", "summary"),
         default="text",
         help="Output format (default: text).",
     )
@@ -128,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare_p.add_argument(
         "--format",
         dest="output_format",
-        choices=("text", "json"),
+        choices=("text", "json", "summary"),
         default="text",
         help="Output format (default: text).",
     )
@@ -216,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                 except SystemExit as exc:
                     return exc.code if isinstance(exc.code, int) else EXIT_ERROR
-            envelope = validate_elf(args.file, args.profile, search_path=search_path)
+            envelope = validate_elf(args.file, args.profile, search_path=search_path, strict=args.strict)
     elif args.command == "compare":
         envelope = compare_reports(args.baseline, args.candidate)
     elif args.command == "bench":

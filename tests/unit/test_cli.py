@@ -138,3 +138,55 @@ def test_cli_bench_json_and_invalid_args(capsys: pytest.CaptureFixture[str], tmp
     assert len(payload["data"]["samples"]) == 2
 
     assert main(["bench", str(script), "--runs", "0"]) == EXIT_ERROR
+
+
+def test_cli_validate_strict_exit_codes(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # All pass with --strict -> exit 0
+    code_pass = main(["validate", str(FIXTURES / "rv64gc.elf"), "--profile", "rv64gc", "--strict"])
+    capsys.readouterr()
+    assert code_pass == EXIT_SUCCESS
+
+    # Unknown rules without --strict -> exit 0; with --strict -> exit 1
+    from openrv.core.models import BackendTool
+    from openrv.core.runner import CommandResult
+
+    fake_readelf = BackendTool(role="readelf", name="readelf", path="/bin/readelf", flavor="gnu", version="2.46")
+    fake_objdump = BackendTool(role="objdump", name="objdump", path="/bin/objdump", flavor="gnu", version="2.46")
+
+    def fake_discover(role, search_path=None):
+        return fake_readelf if role == "readelf" else fake_objdump
+
+    def fake_run(args, timeout=30.0):
+        if "-h" in args:
+            return CommandResult(
+                command=list(args),
+                returncode=0,
+                stdout=(
+                    "ELF Header:\n"
+                    "  Class:                             ELF64\n"
+                    "  Data:                              2's complement, little endian\n"
+                    "  Machine:                           RISC-V\n"
+                    "  Flags:                             0x5, RVC, double-float ABI\n"
+                ),
+                stderr="",
+            )
+        if "-A" in args:
+            return CommandResult(command=list(args), returncode=0, stdout="", stderr="")
+        return CommandResult(command=list(args), returncode=0, stdout="   1000:\t8082\tret\n", stderr="")
+
+    monkeypatch.setattr("openrv.validation.validator.discover_tool", fake_discover)
+    monkeypatch.setattr("openrv.validation.validator.run_tool", fake_run)
+
+    code_non_strict = main(["validate", str(FIXTURES / "rv64gc.elf"), "--profile", "rv64gc", "--format", "json"])
+    payload_non_strict = json.loads(capsys.readouterr().out)
+    assert code_non_strict == EXIT_SUCCESS
+    assert payload_non_strict["data"]["summary"]["unknown"] > 0
+
+    code_strict = main(
+        ["validate", str(FIXTURES / "rv64gc.elf"), "--profile", "rv64gc", "--strict", "--format", "summary"]
+    )
+    out_strict = capsys.readouterr().out
+    assert code_strict == EXIT_VALIDATION_FAILED
+    assert "### `rvkit validate` — FAIL (strict)" in out_strict
