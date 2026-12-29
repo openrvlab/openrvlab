@@ -5,6 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from openrv.binary.metadata import (
+    detect_linker_hints,
+    missing_dwarf_producer_metadata,
+    parse_readelf_dwarf_producers,
+    parse_readelf_notes,
+)
 from openrv.binary.parser import (
     parse_readelf_comment,
     parse_readelf_header,
@@ -160,6 +166,65 @@ def inspect_elf(
 
     size_summary = summarize_sections(sections, preview.file_size)
 
+    has_note_section = (
+        any(sec.get("type") == "NOTE" or str(sec.get("name", "")).startswith(".note") for sec in sections)
+        if sections
+        else True
+    )
+    if not has_note_section:
+        notes: dict[str, Any] = {
+            "source": "elf_notes",
+            "present": False,
+            "build_id": None,
+            "abi_tag": None,
+            "sections": [],
+        }
+    else:
+        note_res = run_tool([readelf.path, "-n", str(elf_path)], timeout=timeout)
+        if note_res.ok:
+            notes = parse_readelf_notes(note_res.stdout)
+        else:
+            notes = {
+                "source": "elf_notes",
+                "present": None,
+                "build_id": None,
+                "abi_tag": None,
+                "sections": None,
+            }
+            diagnostics.append(
+                Diagnostic(
+                    level="warning",
+                    code="notes_unavailable",
+                    message=f"Failed to read ELF notes with '{readelf.name} -n'.",
+                )
+            )
+
+    has_debug_info = any(sec.get("name") == ".debug_info" for sec in sections)
+    if not has_debug_info:
+        dwarf_producer = missing_dwarf_producer_metadata(
+            "No .debug_info section present (binary may be stripped or compiled without -g)."
+        )
+    else:
+        dwarf_res = run_tool([readelf.path, "--debug-dump=info", str(elf_path)], timeout=timeout)
+        if dwarf_res.ok:
+            dwarf_producer = parse_readelf_dwarf_producers(dwarf_res.stdout)
+        else:
+            dwarf_producer = missing_dwarf_producer_metadata(
+                f"Failed to read DWARF debug info with '{readelf.name} --debug-dump=info'."
+            )
+            diagnostics.append(
+                Diagnostic(
+                    level="warning",
+                    code="dwarf_producer_unavailable",
+                    message=f"Failed to read DWARF info with '{readelf.name} --debug-dump=info'.",
+                )
+            )
+
+    linker_hints = detect_linker_hints(
+        comment_strings=producer.get("raw_strings") if isinstance(producer, dict) else None,
+        notes=notes,
+    )
+
     data: dict[str, Any] = {
         "backend": {
             "readelf": readelf.to_dict(),
@@ -168,6 +233,9 @@ def inspect_elf(
         "header": header,
         "size_summary": size_summary,
         "producer": producer,
+        "dwarf_producer": dwarf_producer,
+        "notes": notes,
+        "linker_hints": linker_hints,
         "sections": sections,
         "segments": segments,
         "symbols": {
