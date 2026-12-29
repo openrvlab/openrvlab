@@ -12,6 +12,8 @@ from openrv import __version__
 from openrv.bench.runner import run_bench
 from openrv.binary.inspector import inspect_elf
 from openrv.compare.engine import compare_reports
+from openrv.compiler.detect import detect_toolchains
+from openrv.compiler.runner import build_source, run_matrix
 from openrv.core.models import (
     EXIT_ERROR,
     EXIT_SUCCESS,
@@ -179,6 +181,123 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text).",
     )
 
+    # compiler
+    compiler_p = subparsers.add_parser(
+        "compiler",
+        help="Detect compiler toolchains, run profile-driven builds, and compare build matrices.",
+    )
+    compiler_sub = compiler_p.add_subparsers(dest="compiler_command", required=True)
+
+    comp_detect = compiler_sub.add_parser(
+        "detect",
+        help="Probe available host/cross RISC-V compiler, LLVM, and MLIR tools.",
+    )
+    comp_detect.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    comp_build = compiler_sub.add_parser(
+        "build",
+        help="Compile a source file using flags derived from a target profile, then run isa + validate --strict.",
+    )
+    comp_build.add_argument("source", help="Path to the C/C++/asm source file to compile.")
+    comp_build.add_argument(
+        "--toolchain",
+        required=True,
+        choices=("gcc", "clang"),
+        help="Compiler toolchain to invoke.",
+    )
+    comp_build.add_argument(
+        "--profile",
+        required=True,
+        help=f"Target profile name ({builtins}) or custom JSON path.",
+    )
+    comp_build.add_argument(
+        "-o",
+        "--output",
+        dest="output_path",
+        default=None,
+        help="Optional output ELF path (defaults to a temporary file).",
+    )
+    comp_build.add_argument(
+        "-O",
+        "--opt-level",
+        dest="opt_level",
+        default="O2",
+        help="Optimization level without leading dash (e.g. O0, O2, O3, Os; default: O2).",
+    )
+    comp_build.add_argument(
+        "-g",
+        action="store_true",
+        dest="debug",
+        help="Include debug symbols (-g).",
+    )
+    comp_build.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Compilation timeout in seconds (default: 60.0).",
+    )
+    comp_build.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "summary"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    comp_matrix = compiler_sub.add_parser(
+        "matrix",
+        help="Build a source across multiple toolchains/profiles and compare ISA outputs.",
+    )
+    comp_matrix.add_argument("source", help="Path to the source file to compile.")
+    comp_matrix.add_argument(
+        "--profiles",
+        required=True,
+        help="Comma-separated list of target profiles (e.g. rv64gc,rv64gcv).",
+    )
+    comp_matrix.add_argument(
+        "--toolchains",
+        default="gcc,clang",
+        help="Comma-separated list of toolchains (default: gcc,clang).",
+    )
+    comp_matrix.add_argument(
+        "-O",
+        "--opt-level",
+        dest="opt_level",
+        default="O2",
+        help="Optimization level without leading dash (default: O2).",
+    )
+    comp_matrix.add_argument(
+        "-g",
+        action="store_true",
+        dest="debug",
+        help="Include debug symbols (-g).",
+    )
+    comp_matrix.add_argument(
+        "--output-dir",
+        dest="output_dir",
+        default=None,
+        help="Optional directory to retain compiled ELFs and ISA JSON reports.",
+    )
+    comp_matrix.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Per-build timeout in seconds (default: 60.0).",
+    )
+    comp_matrix.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "summary"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
     return parser
 
 
@@ -237,6 +356,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_args=passthrough_args,
             timeout=args.timeout,
         )
+    elif args.command == "compiler":
+        if args.compiler_command == "detect":
+            envelope = detect_toolchains(search_path=search_path)
+        elif args.compiler_command == "build":
+            envelope = build_source(
+                args.source,
+                toolchain=args.toolchain,
+                profile_ref=args.profile,
+                output_path=args.output_path,
+                opt_level=args.opt_level,
+                debug=args.debug,
+                search_path=search_path,
+                timeout=args.timeout,
+            )
+        elif args.compiler_command == "matrix":
+            envelope = run_matrix(
+                args.source,
+                profiles=args.profiles.split(","),
+                toolchains=args.toolchains.split(","),
+                opt_level=args.opt_level,
+                debug=args.debug,
+                output_dir=args.output_dir,
+                search_path=search_path,
+                timeout=args.timeout,
+            )
+        else:
+            parser.error(f"Unknown compiler subcommand: {args.compiler_command}")
+            return EXIT_ERROR
     else:
         parser.error(f"Unknown command: {args.command}")
         return EXIT_ERROR

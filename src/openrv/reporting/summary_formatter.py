@@ -236,11 +236,77 @@ def _format_compare_summary(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _format_compiler_summary(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data") or {}
+    sub = data.get("subcommand", "unknown")
+    diagnostics = envelope.get("diagnostics") or []
+
+    if sub == "build":
+        build = data.get("build") or {}
+        post = data.get("post_build") or {}
+        lines = [
+            f"### `rvkit compiler build` — {str(envelope.get('status', 'unknown')).upper()}",
+            "",
+            f"- **Source:** `{_cell((envelope.get('input') or {}).get('path'))}`",
+            f"- **Toolchain:** `{_cell(build.get('compiler_name'))}` ({_cell(build.get('compiler_version'))})",
+            f"- **Profile:** `{_cell((build.get('profile') or {}).get('name'))}`",
+            f"- **Flags:** `{_cell(' '.join(build.get('derived_flags') or []))}`",
+            f"- **Compiled:** `{build.get('compiled')}` ({_cell(build.get('elapsed_ms'))} ms)",
+        ]
+        if post:
+            lines.append(f"- **Validate (strict):** `{_cell(post.get('validate_result'))}`")
+        lines.extend(_format_diagnostics_md(diagnostics))
+        return "\n".join(lines)
+
+    if sub == "matrix":
+        lines = [
+            f"### `rvkit compiler matrix` — {str(envelope.get('status', 'unknown')).upper()}",
+            "",
+            f"- **Source:** `{_cell((envelope.get('input') or {}).get('path'))}`",
+            "",
+            "| Cell | Toolchain | Profile | Compiled | Validate | Elapsed (ms) |",
+            "| --- | --- | --- | --- | --- | ---: |",
+        ]
+        for cell in data.get("cells") or []:
+            lines.append(
+                f"| `{_cell(cell.get('id'))}` | `{_cell(cell.get('toolchain'))}` | "
+                f"`{_cell(cell.get('profile'))}` | `{cell.get('compiled')}` | "
+                f"`{_cell(cell.get('validate_result'))}` | {_cell(cell.get('elapsed_ms'))} |"
+            )
+        comps = data.get("comparisons") or []
+        if comps:
+            lines.extend(["", "#### ISA Comparisons"])
+            for cmp_entry in comps:
+                report = cmp_entry.get("report") or {}
+                rep_data = report.get("data") or {}
+                diff_data = rep_data.get("diff") or {}
+                decl_exts = (diff_data.get("declared_diff") or {}).get("extensions") or {}
+                added = ", ".join(decl_exts.get("added") or []) or "none"
+                removed = ", ".join(decl_exts.get("removed") or []) or "none"
+                state = "DIFFERENCES" if rep_data.get("has_differences") else "IDENTICAL"
+                lines.append(
+                    f"- **`{_cell(cmp_entry.get('baseline_id'))}` vs `{_cell(cmp_entry.get('candidate_id'))}`** "
+                    f"— {state} (declared exts +{added} / -{removed})"
+                )
+        lines.extend(_format_diagnostics_md(diagnostics))
+        return "\n".join(lines)
+
+    lines = [
+        f"### `rvkit compiler {sub}` — {str(envelope.get('status', 'unknown')).upper()}",
+        *_format_diagnostics_md(diagnostics),
+    ]
+    return "\n".join(lines)
+
+
 def format_summary(envelope: dict[str, Any]) -> str:
-    """Format a `validate` or `compare` envelope as a compact Markdown summary."""
+    """Format a `validate`, `compare`, or `compiler` envelope as a compact Markdown summary."""
     command = envelope.get("command")
     if command == "validate":
         return _format_validate_summary(envelope)
     if command == "compare":
         return _format_compare_summary(envelope)
-    raise ValueError(f"Summary format is only supported for 'validate' and 'compare', got '{command}'.")
+    if command == "compiler":
+        return _format_compiler_summary(envelope)
+    raise ValueError(
+        f"Summary format is only supported for 'validate', 'compare', and 'compiler', got '{command}'."
+    )

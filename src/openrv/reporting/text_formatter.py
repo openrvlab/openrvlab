@@ -520,6 +520,69 @@ def format_bench_text(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_compiler_text(envelope: dict[str, Any]) -> str:
+    data = envelope.get("data") or {}
+    sub = data.get("subcommand", "unknown")
+    lines = [
+        f"OpenRV Lab {envelope.get('openrv_version')} — compiler {sub}",
+        f"Status: {envelope.get('status')}",
+    ]
+
+    if sub == "detect":
+        summary = data.get("summary") or {}
+        lines.append(
+            f"Summary: {summary.get('found', 0)}/{summary.get('total', 0)} found, "
+            f"{summary.get('missing', 0)} missing"
+        )
+        lines.append("")
+        for tool in data.get("tools") or []:
+            if tool.get("found"):
+                ver = tool.get("version") or "version unknown"
+                lines.append(f"  [FOUND]   {tool['name']:<24} {tool['path']} ({ver})")
+            else:
+                lines.append(f"  [MISSING] {tool['name']:<24} not found on PATH")
+    elif sub == "build":
+        src = (envelope.get("input") or {}).get("path")
+        lines.insert(1, f"Source: {src}")
+        build = data.get("build") or {}
+        if build:
+            lines.extend(
+                [
+                    "",
+                    "Build:",
+                    f"  Toolchain:   {build.get('compiler_name')} ({_fmt(build.get('compiler_version'))})",
+                    f"  Profile:     {(build.get('profile') or {}).get('name')}",
+                    f"  Flags:       {' '.join(build.get('derived_flags') or [])}",
+                    f"  Compiled:    {build.get('compiled')} (rc={_fmt(build.get('returncode'))}, {_fmt(build.get('elapsed_ms'))} ms)",
+                ]
+            )
+        post = data.get("post_build") or {}
+        if post:
+            lines.append(f"  Validate:    {_fmt(post.get('validate_result'))} (strict)")
+    elif sub == "matrix":
+        src = (envelope.get("input") or {}).get("path")
+        lines.insert(1, f"Source: {src}")
+        lines.append("")
+        for cell in data.get("cells") or []:
+            lines.append(
+                f"  [{cell.get('status')}] {cell.get('id'):<28} "
+                f"compiled={cell.get('compiled')} validate={_fmt(cell.get('validate_result'))} "
+                f"elapsed={_fmt(cell.get('elapsed_ms'))} ms"
+            )
+        comps = data.get("comparisons") or []
+        if comps:
+            lines.extend(["", f"Comparisons ({len(comps)}):"])
+            for cmp_entry in comps:
+                has_diff = (cmp_entry.get("report", {}).get("data") or {}).get("has_differences")
+                lines.append(
+                    f"  {cmp_entry.get('baseline_id')} vs {cmp_entry.get('candidate_id')}: "
+                    f"{'differences found' if has_diff else 'identical'}"
+                )
+
+    lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+    return "\n".join(lines)
+
+
 def format_text(envelope: dict[str, Any]) -> str:
     """Dispatch terminal formatting based on envelope command name."""
     command = envelope.get("command")
@@ -533,6 +596,8 @@ def format_text(envelope: dict[str, Any]) -> str:
         return format_compare_text(envelope)
     if command == "bench":
         return format_bench_text(envelope)
+    if command == "compiler":
+        return format_compiler_text(envelope)
     lines = [
         f"OpenRV Lab {envelope.get('openrv_version')} — {command}",
         f"File: {envelope.get('input', {}).get('path')}",
