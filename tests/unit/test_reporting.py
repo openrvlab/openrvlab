@@ -81,7 +81,49 @@ def test_format_text_isa_non_vector_omits_rvv_lines() -> None:
         env = analyze_isa(FIXTURES / fixture)
         out = format_text(env)
         assert "RVV declared:" not in out
+        assert "Vendor vector exts:" not in out
         assert "RVV observed:" not in out
+
+
+def test_format_text_isa_vendor_vector_distinguishes_draft_rvv_0p7() -> None:
+    env = {
+        "schema_version": "1.0",
+        "openrv_version": "0.3.1",
+        "command": "isa",
+        "input": {"path": "thead.elf"},
+        "status": "success",
+        "data": {
+            "backend": {},
+            "declared_attributes": {
+                "available": True,
+                "present": True,
+                "arch_raw": "rv64i2p1_xtheadvector0p7",
+                "stack_align_bytes": 16,
+                "parsed_arch": {
+                    "base_isa": "rv64i",
+                    "valid": True,
+                    "extension_names": ["i", "xtheadvector"],
+                },
+                "vector_attributes": {
+                    "declared_vector_present": False,
+                    "has_v_extension": False,
+                    "v_version": None,
+                    "zve_extensions": [],
+                    "zvl_extensions": [],
+                    "min_vlen_bits": None,
+                    "other_vector_extensions": [],
+                    "vendor_vector_extensions": ["xtheadvector"],
+                    "draft_rvv_0p7_detected": True,
+                },
+            },
+            "observed_disassembly": {"available": False},
+            "limitations": [],
+        },
+        "diagnostics": [],
+    }
+    text = format_text(env)
+    assert "RVV declared:" not in text
+    assert "Vendor vector exts: xtheadvector (draft RVV 0.7.1, NOT RVV 1.0)" in text
 
 
 def test_format_text_compare_isa_and_inspect(tmp_path: Path) -> None:

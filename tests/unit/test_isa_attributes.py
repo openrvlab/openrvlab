@@ -145,3 +145,78 @@ def test_parse_arch_warns_on_non_standard_zvl_and_zve() -> None:
     assert parsed["valid"] is True
     assert any("zve16x" in w for w in parsed["warnings"])
     assert any("zvl100b" in w for w in parsed["warnings"])
+
+
+def test_parse_arch_xtheadvector_distinguished_from_rvv_1p0() -> None:
+    from openrv.isa.attributes import extract_vector_attributes
+
+    parsed = parse_riscv_arch_string(
+        "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_xtheadvector1p0_xtheadcondmov1p0_xtheadba1p0"
+    )
+    assert parsed["valid"] is True
+    assert parsed["vendor_extensions"] == ["xtheadba", "xtheadcondmov", "xtheadvector"]
+    assert "v" not in parsed["extension_names"]
+    assert any("0.7.1" in w and "xtheadvector" in w for w in parsed["warnings"])
+
+    vec = extract_vector_attributes(parsed)
+    assert vec is not None
+    assert vec["declared_vector_present"] is False
+    assert vec["has_v_extension"] is False
+    assert vec["v_version"] is None
+    assert vec["zve_extensions"] == []
+    assert vec["zvl_extensions"] == []
+    assert vec["min_vlen_bits"] is None
+    assert vec["vendor_vector_extensions"] == ["xtheadvector"]
+    assert vec["draft_rvv_0p7_detected"] is True
+
+
+def test_parse_arch_xspacemit_and_vendor_multi_extension_strings() -> None:
+    from openrv.isa.attributes import extract_vector_attributes
+
+    parsed = parse_riscv_arch_string(
+        "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_xspacemit1p0_xspacemitv1p0_zba1p0_zbb1p0"
+    )
+    assert parsed["valid"] is True
+    assert parsed["vendor_extensions"] == ["xspacemit", "xspacemitv"]
+    vec = extract_vector_attributes(parsed)
+    assert vec is not None
+    assert vec["declared_vector_present"] is False
+    assert vec["has_v_extension"] is False
+    assert vec["vendor_vector_extensions"] == ["xspacemitv"]
+    assert vec["draft_rvv_0p7_detected"] is False
+
+
+def test_parse_arch_rejects_incomplete_vendor_prefix() -> None:
+    assert parse_riscv_arch_string("rv64i_x")["valid"] is False
+    assert parse_riscv_arch_string("rv64i_x1p0")["valid"] is False
+    assert parse_riscv_arch_string("rv64ix")["valid"] is False
+    assert parse_riscv_arch_string("rv64i_z")["valid"] is False
+    assert parse_riscv_arch_string("rv64i_s")["valid"] is False
+    assert parse_riscv_arch_string("rv64ixtheadvector2p")["valid"] is False
+
+
+def test_parse_readelf_xtheadvector_gnu_and_llvm_parity() -> None:
+    gnu_text = (
+        'Attribute Section: riscv\n'
+        'File Attributes\n'
+        '  Tag_RISCV_stack_align: 16-bytes\n'
+        '  Tag_RISCV_arch: "rv64i2p1_m2p0_a2p1_c2p0_xtheadvector0p7"\n'
+    )
+    llvm_text = (
+        "BuildAttributes {\n"
+        "  Attribute {\n"
+        "    TagName: stack_align\n"
+        "    Value: 16\n"
+        "  }\n"
+        "  Attribute {\n"
+        "    TagName: arch\n"
+        "    Value: rv64i2p1_m2p0_a2p1_c2p0_xtheadvector0p7\n"
+        "  }\n"
+        "}\n"
+    )
+    gnu = parse_readelf_arch_attributes(gnu_text)
+    llvm = parse_readelf_arch_attributes(llvm_text)
+    assert gnu["vector_attributes"] == llvm["vector_attributes"]
+    assert gnu["vector_attributes"]["draft_rvv_0p7_detected"] is True
+    assert gnu["vector_attributes"]["declared_vector_present"] is False
+    assert gnu["parsed_arch"]["vendor_extensions"] == ["xtheadvector"]
