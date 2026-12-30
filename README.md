@@ -15,9 +15,11 @@ OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF
   - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser, including RVV 1.0 (`v`, `zve*`, `zvl*`) and vendor/draft extensions (`xthead*`, `xspacemit*`, distinguishing `XTheadVector` draft RVV 0.7.1 from RVV 1.0).
   - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, RVV instruction classes, decoding anomalies, and conservative extension hints).
 - **`rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format text|json|summary]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`banana-pi-f3`, `orange-pi-rv2`, `qemu-riscv64-virt`, `rv32imac`, `rv64gc`, `rv64gc_zba_zbb`, `rv64gcv`, `rva23-baseline`, `visionfive2`) or custom JSON profiles. List them with `rvkit validate --list-profiles`. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence; pass `--strict` in CI to fail on `unknown`/`not_checked` rules too.
-- **`rvkit compare <baseline.json> <candidate.json> [--format text|json|summary]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings). Static comparisons do not imply runtime performance changes.
-- **`rvkit compiler {detect,build,matrix}`** — Probes available host/cross toolchains (`gcc`, `clang`, `llc`, `opt`, `mlir-opt`, `mlir-translate`, `ld.lld`), runs profile-driven builds followed automatically by `rvkit isa` and `rvkit validate --strict`, and builds/compares toolchain × profile matrices (`--format text|json|summary`).
+- **`rvkit compare <baseline.json> <candidate.json> [--format text|json|summary|html]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings), including self-contained offline HTML reports. Static comparisons do not imply runtime performance changes.
+- **`rvkit compiler {detect,build,matrix}`** — Probes available host/cross toolchains (`gcc`, `clang`, `llc`, `opt`, `mlir-opt`, `mlir-translate`, `ld.lld`), runs profile-driven builds followed automatically by `rvkit isa` and `rvkit validate --strict`, and builds/compares toolchain × profile matrices (`--format text|json|summary|html`).
 - **`rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]`** — Runs repeatable timing benchmarks using argument arrays (`shell=False`), computing `min`/`median`/`mean`/`max`/`stdev` with explicit `native` vs `emulated` metadata and caveats.
+- **`rvkit runtime {profile,step,diff}` *(experimental)*** — Dynamic profiling wrapper (`perf stat` on native RISC-V Linux, `qemu-riscv64 -d in_asm` when emulated), static-vs-dynamic comparison (`diff`), and a minimal RV64I/RV64IM (+ common RV64C) step interpreter.
+- **`rvkit doctor [--format text|json|summary]`** — Diagnoses host environment, capabilities, installed ELF/compiler/MLIR/QEMU/`perf` tools, and copy-paste install hints for missing dependencies.
 - **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
 - **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
 
@@ -33,10 +35,12 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 
 rvkit --version
-rvkit --help
+rvkit doctor
 ```
 
-See [docs/getting-started/install.md](docs/getting-started/install.md) for prerequisite external toolchains (GNU binutils or LLVM).
+**Works out of the box** (only needs `readelf` + `objdump` on `PATH`): `inspect`, `isa`, `validate`, and `compare` on the bundled fixtures in [`tests/fixtures/`](tests/fixtures/README.md) — no RISC-V compiler or board required.
+
+**Optional tools** (only needed for extra workflows): cross-compilers (`gcc-riscv64-linux-gnu` / `clang` / `lld`) for `compiler build|matrix`, LLVM/MLIR (`mlir-opt`, `mlir-translate`, `llc`) for `integrations/mlir/`, `qemu-riscv64` for emulated `bench`/`runtime`, and `perf` for native RISC-V hardware counters. See [docs/getting-started/install.md](docs/getting-started/install.md) for install commands.
 
 ## Demo workflow
 

@@ -1,15 +1,23 @@
-# CLI Reference (`rvkit` 0.3.1)
+# CLI Reference (`rvkit` 0.5.0)
 
-All structured commands support `--format text` (default) and `--format json`.
+Structured commands support `--format text` (default) and `--format json`. Selected commands also support `--format summary` (clean Markdown for CI/PRs) and `--format html` (self-contained offline HTML report):
+
+| Command | Supported `--format` values |
+| --- | --- |
+| `inspect`, `isa`, `bench`, `compiler detect`, `runtime profile` | `text`, `json` |
+| `validate`, `compiler build`, `runtime diff`, `doctor` | `text`, `json`, `summary` |
+| `compare`, `compiler matrix` | `text`, `json`, `summary`, `html` |
+| `runtime step` | `text`, `json`, `jsonl` |
 
 ## Global options
 
 ```bash
 rvkit --help
 rvkit --version
+rvkit doctor
 ```
 
-- `--version` prints `0.3.1` and exits `0`.
+- `--version` prints `0.5.0` and exits `0`.
 - `--help` lists available subcommands, exit codes, and bundled target profiles.
 
 ## Exit codes
@@ -61,17 +69,22 @@ OpenRV Lab never merges these two sections into a single unqualified "supported 
 Validate a RISC-V ELF binary against a built-in or custom JSON target profile, or list bundled profiles with `--list-profiles`.
 
 ```bash
-rvkit validate <file.elf> --profile <name-or-path.json> [--format text|json]
-rvkit validate --list-profiles [--format text|json]
+rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format text|json|summary]
+rvkit validate --list-profiles [--format text|json|summary]
 ```
 
 **Built-in profiles:**
+- `banana-pi-f3` — Banana Pi BPI-F3 (SpacemiT K1 / X60, RVA22, RVV 1.0, `lp64d`).
 - `orange-pi-rv2` — Provisional SpacemiT K1/X1-class 64-bit little-endian RISC-V (`lp64d`, `rv64i`, requires `GC` + `v`, `zba`, `zbb`); physical validation pending (#6).
 - `qemu-riscv64-virt` — Emulated QEMU `virt` machine baseline (`lp64d`, `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`).
-- `rv64gc` — 64-bit little-endian RISC-V, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`.
-- `rv64gcv` — 64-bit little-endian RISC-V with RVV 1.0, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, v, zicsr, zifencei`.
-- `rv64gc_zba_zbb` — 64-bit little-endian RISC-V with bitmanip, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb`.
 - `rv32imac` — 32-bit little-endian RISC-V, `ilp32` ABI, base `rv32i`, requires `i, m, a, c`, disallows `f, d, v`.
+- `rv64gc` — 64-bit little-endian RISC-V, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`.
+- `rv64gc_zba_zbb` — 64-bit little-endian RISC-V with bitmanip, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb`.
+- `rv64gcv` — 64-bit little-endian RISC-V with RVV 1.0, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, v, zicsr, zifencei`.
+- `rva23-baseline` — Conservative RVA23-class baseline (`lp64d`, `rv64i`, requires `GCV` + `h`, `zba`, `zbb`, `zbs`).
+- `visionfive2` — StarFive VisionFive 2 (JH7110 / SiFive U74-MC, RV64GC + `zba`, `zbb`, `lp64d`).
+
+Pass `--strict` in CI to fail (exit `1`) when any rule evaluates to `unknown` or `not_checked`.
 
 See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complete authoring guide.
 
@@ -109,7 +122,7 @@ See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complet
 Deterministically diff two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (for example, `-O2` vs `-O3`, GCC vs Clang, `rv64gc` vs `rv64gcv`, or two benchmark runs).
 
 ```bash
-rvkit compare <baseline.json> <candidate.json> [--format text|json]
+rvkit compare <baseline.json> <candidate.json> [--format text|json|summary|html]
 ```
 
 **Reported diffs:**
@@ -144,3 +157,35 @@ rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--f
 - `2` — invalid arguments, missing/non-executable target, missing runner, timeout, or execution error.
 
 > **Emulation & noise caveats:** Reports explicitly label `execution_mode` as `native` or `emulated` and emit a `warning` diagnostic when running under an emulator (e.g., `qemu-*`). Emulated timings do not reflect physical silicon performance, and wall-clock timings vary with CPU frequency scaling, thermals, and background load.
+
+## `rvkit compiler`
+
+Detect installed toolchains, run profile-driven builds with automatic `isa` + `validate --strict` checks, or build/compare toolchain × profile matrices.
+
+```bash
+rvkit compiler detect [--format text|json]
+rvkit compiler build <source.c> --toolchain {gcc,clang} --profile <name-or-path> [-O O2] [-g] [-o out.elf] [--format text|json|summary]
+rvkit compiler matrix <source.c> --profiles rv64gc,rv64gcv [--toolchains gcc,clang] [--baseline rv64gc] [--fail-on-regression] [--format text|json|summary|html]
+```
+
+Note: `compiler build` and `compiler matrix` link an executable (so C sources must define `main()`). Matrix regression gating supports `--max-code-size-regression-pct`, `--max-compile-time-regression-pct`, and `--max-vset-increase` (vector config `vset*` instruction count).
+
+## `rvkit runtime` *(experimental)*
+
+Dynamic profiling wrappers (`perf stat` on native RISC-V Linux, `qemu-riscv64 -d in_asm` when emulated) and a minimal RV64I/RV64IM (+ common RV64C) step interpreter.
+
+```bash
+rvkit runtime profile <binary> [--mode auto|native|emulated] [--timeout SEC] [--format text|json] [-- <args>...]
+rvkit runtime step <file.elf> [--max-steps N] [--break PC] [--watch REG|ADDR] [--trace] [--format text|json|jsonl]
+rvkit runtime diff <binary> [--mode auto|native|emulated] [--timeout SEC] [--format text|json|summary] [-- <args>...]
+```
+
+- `static_disassembly` counts instructions stored in the binary (code size); `dynamic_native` reads hardware counters via `perf stat`; `dynamic_emulated` counts QEMU translated blocks/traced lines and does **not** reflect silicon performance.
+
+## `rvkit doctor`
+
+Diagnose host OS/Python, capability readiness (`core_elf_analysis`, `compiler_workflows`, `mlir_lowering`, `emulated_execution`, `native_profiling`), and exact tool paths/versions with install hints for missing tools.
+
+```bash
+rvkit doctor [--format text|json|summary]
+```
