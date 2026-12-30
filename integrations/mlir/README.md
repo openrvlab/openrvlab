@@ -36,8 +36,18 @@ python3 integrations/mlir/lower.py \
   --emit obj \
   --format json
 
+# Optional: validate against rv64gcv (requires m, a, f, d, c, v, zifencei;
+# lowering with only --mattr +v intentionally fails m/a/c/zifencei checks):
+python3 integrations/mlir/lower.py \
+  integrations/mlir/examples/vec_add.mlir \
+  -o /tmp/vec_add_gcv.o \
+  --arch riscv64 \
+  --mattr +m,+a,+f,+d,+c,+v,+zifencei \
+  --emit obj \
+  --format json
+
 rvkit isa /tmp/vec_add.o
-rvkit validate /tmp/vec_add.o --profile rv64gcv
+rvkit validate /tmp/vec_add_gcv.o --profile rv64gcv
 ```
 
 ## Pipeline stages
@@ -51,4 +61,5 @@ All subprocesses execute strictly with argument arrays (`shell=False`) and timeo
 ## Notes
 
 - Verified locally with Homebrew LLVM/MLIR `23.1.8` (`riscv64` target). Pass flag names can vary across older or newer MLIR releases; adjust `DEFAULT_PASS_PIPELINE` or pass a custom `pass_pipeline` list when calling `lower_mlir()`.
-- Notice with `rvkit isa` that lowering `vec_add.mlir` via `--convert-linalg-to-loops` declares RVV 1.0 (`v 1.0`) from `-mattr=+v` while emitting scalar loop instructions (`flw`, `fadd.s`, `fsw`) — demonstrating why declared attributes and observed disassembly must be evaluated separately.
+- Notice with `rvkit isa /tmp/vec_add.o` that lowering `vec_add.mlir` via `--convert-linalg-to-loops` declares RVV 1.0 (`v 1.0`) from `-mattr=+v` while emitting scalar loop instructions (`flw`, `fadd.s`, `fsw`) — demonstrating why declared attributes and observed disassembly must be evaluated separately.
+- Likewise, running `rvkit validate /tmp/vec_add.o --profile rv64gcv` on the `--mattr +v`-only object intentionally reports failures for `m`, `a`, `c`, and `zifencei`; pass `--mattr +m,+a,+f,+d,+c,+v,+zifencei` to match the full `rv64gcv` profile.

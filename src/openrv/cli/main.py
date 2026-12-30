@@ -64,6 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="rvkit",
         description=f"OpenRV Lab {__version__} — RISC-V Binary Intelligence CLI toolkit.",
         epilog=(
+            "Quick demo: rvkit isa tests/fixtures/rv64gcv.elf  |  "
             "Exit codes: 0 = success, 1 = validation failure, 2 = operational/input error. "
             f"Built-in profiles: {builtins}."
         ),
@@ -141,6 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare_p = subparsers.add_parser(
         "compare",
         help="Deterministically diff two saved `inspect`, `isa`, or `bench` JSON reports.",
+        description="Compare two saved OpenRV Lab JSON reports (inspect, isa, or bench). Supports text, json, summary, and html outputs.",
     )
     compare_p.add_argument("baseline", help="Path to the baseline JSON report.")
     compare_p.add_argument("candidate", help="Path to the candidate JSON report.")
@@ -156,6 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench_p = subparsers.add_parser(
         "bench",
         help="Benchmark an executable workload with warmups, timing stats, and host/emulation metadata.",
+        epilog="Forward arguments to the target binary after `--`, e.g.: rvkit bench ./app --runs 5 -- --size 1024",
     )
     bench_p.add_argument("binary", help="Path to the target executable or binary to benchmark.")
     bench_p.add_argument(
@@ -320,7 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-vset-increase",
         type=int,
         default=0,
-        help="Maximum allowed increase in vset* instruction count vs baseline (default: 0).",
+        help="Maximum allowed increase in vector config (vsetvli/vsetivli/vsetvl) instruction count vs baseline (default: 0).",
     )
     comp_matrix.add_argument(
         "--timeout",
@@ -340,6 +343,7 @@ def build_parser() -> argparse.ArgumentParser:
     runtime_p = subparsers.add_parser(
         "runtime",
         help="[experimental] Dynamic profiling wrapper and minimal RV64I/RV64IM step interpreter.",
+        description="[experimental] Dynamic profiling wrappers (perf stat / qemu-riscv64) and a minimal RV64I/RV64IM (+ common RV64C) step interpreter.",
     )
     runtime_sub = runtime_p.add_subparsers(dest="runtime_command", required=True)
 
@@ -435,6 +439,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor_p = subparsers.add_parser(
         "doctor",
         help="Diagnose host environment, ELF backends, compilers, MLIR, and runtime tools.",
+        description="Check host OS/Python, capability readiness, and installed ELF, compiler, MLIR, QEMU, and perf tools with install hints.",
     )
     doctor_p.add_argument(
         "--format",

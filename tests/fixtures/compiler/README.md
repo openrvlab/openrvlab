@@ -1,6 +1,8 @@
 # Compiler Regression Fixtures
 
-Small, self-contained C kernels (no libc/header dependencies) compiled into temporary directories during `tests/regression/test_compiler_fixtures.py` so the repository stays lean while exercising real GCC and Clang cross-compilers when installed.
+Small, self-contained C kernels (no libc/header dependencies) compiled into temporary directories with `-c` during `tests/regression/test_compiler_fixtures.py` so the repository stays lean while exercising real GCC and Clang cross-compilers when installed.
+
+> **Note:** These library kernels intentionally have no `main()` function. `rvkit compiler build` and `rvkit compiler matrix` link executables, so they require a C file that defines `main()` (for example, a small wrapper calling one of the kernels below).
 
 ## Kernels
 

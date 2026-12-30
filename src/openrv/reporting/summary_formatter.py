@@ -1,5 +1,6 @@
-"""Compact Markdown summary formatter for `rvkit validate` and `rvkit compare`.
+"""Compact Markdown summary formatter for OpenRV Lab reports.
 
+Supports `validate`, `compare`, `compiler`, `runtime`, and `doctor`.
 Designed to drop cleanly into `$GITHUB_STEP_SUMMARY` or pull request comments
 without ANSI escape codes.
 """
@@ -376,7 +377,15 @@ def _format_runtime_summary(envelope: dict[str, Any]) -> str:
                 f"{row.get('static_share_pct')}% | n/a |"
             )
     lines.extend(_format_diagnostics_md(diagnostics))
-    lines.extend(["", "> Static instruction counts are NOT runtime execution counts."])
+    lines.extend(
+        [
+            "",
+            "> **Legend:** Static instruction counts are NOT runtime execution counts. "
+            "`static_disassembly` = instructions stored in the binary (code size); "
+            "`dynamic_emulated` = QEMU traced blocks/lines (not silicon cycles); "
+            "`dynamic_native` = hardware `perf` counters.",
+        ]
+    )
     return "\n".join(lines)
 
 

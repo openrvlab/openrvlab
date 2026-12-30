@@ -84,7 +84,7 @@ th, td {
   vertical-align: top;
 }
 th { background: var(--surface); font-weight: 600; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85em;
@@ -101,6 +101,17 @@ code {
   margin: 1rem 0;
   font-size: 0.9rem;
 }
+details.legend {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.55rem 0.9rem;
+  margin: 1.25rem 0 0;
+  font-size: 0.88rem;
+}
+details.legend summary { cursor: pointer; font-weight: 600; }
+details.legend dt { font-weight: 600; margin-top: 0.45rem; }
+details.legend dd { margin: 0.1rem 0 0 1rem; color: var(--muted); }
 footer {
   margin-top: 2rem;
   padding-top: 0.75rem;
@@ -165,6 +176,30 @@ def _diagnostics_html(diagnostics: list[dict[str, Any]]) -> str:
         hint_html = f" <em>Hint: {_esc(hint)}</em>" if hint else ""
         items.append(f"<li>{_badge(level, kind)} <code>{code}</code>: {msg}{hint_html}</li>")
     return "<h2>Diagnostics</h2>\n<ul>\n" + "\n".join(items) + "\n</ul>"
+
+
+def _legend_html() -> str:
+    return (
+        '<details class="legend">'
+        "<summary>Legend &amp; Glossary (click to expand)</summary>"
+        "<dl>"
+        "<dt><code>Tag_RISCV_arch</code> (Declared attributes)</dt>"
+        "<dd>ISA metadata written into <code>.riscv.attributes</code> by the toolchain; does not prove physical CPU support.</dd>"
+        "<dt>Observed disassembly (static)</dt>"
+        "<dd>Instructions decoded from the binary itself by <code>objdump</code> — reflects code size, not runtime execution.</dd>"
+        "<dt>RVV Density</dt>"
+        "<dd>Share (%) of statically decoded instructions belonging to RISC-V Vector (RVV 1.0) classes.</dd>"
+        "<dt><code>vset*</code></dt>"
+        "<dd>Vector configuration instructions (<code>vsetvli</code>, <code>vsetivli</code>, <code>vsetvl</code>) that set element width and vector length.</dd>"
+        "</dl>"
+        "</details>"
+    )
+
+
+def _fmt_ms(value: Any) -> str:
+    if isinstance(value, (int, float)):
+        return html.escape(f"{value:.2f}", quote=True)
+    return _esc(value)
 
 
 def _format_compare_html(envelope: dict[str, Any]) -> str:
@@ -288,10 +323,10 @@ def _format_compare_html(envelope: dict[str, Any]) -> str:
         parts.append(
             "<h2>A. Declared Attributes Diff (metadata only)</h2>"
             "<table><thead><tr><th>Category</th><th>Added</th><th>Removed</th></tr></thead><tbody>"
-            f"<tr><td>Declared extensions</td>"
+            f'<tr><td title="Extensions listed in .riscv.attributes metadata">Declared extensions</td>'
             f"<td>{_esc(', '.join(ext_d.get('added') or []) or 'none')}</td>"
             f"<td>{_esc(', '.join(ext_d.get('removed') or []) or 'none')}</td></tr>"
-            f"<tr><td>Observed extension hints</td>"
+            f'<tr><td title="Conservative extension hints inferred from static disassembly">Observed extension hints</td>'
             f"<td>{_esc(', '.join(h_d.get('added') or []) or 'none')}</td>"
             f"<td>{_esc(', '.join(h_d.get('removed') or []) or 'none')}</td></tr>"
             "</tbody></table>"
@@ -370,6 +405,7 @@ def _format_compare_html(envelope: dict[str, Any]) -> str:
     if disclaimer:
         parts.append(f'<div class="callout">{_esc(disclaimer)}</div>')
     parts.append(_diagnostics_html(diagnostics))
+    parts.append(_legend_html())
 
     return _document(f"OpenRV Lab — Compare ({report_cmd})", envelope, "\n".join(parts))
 
@@ -401,7 +437,7 @@ def _format_compiler_matrix_html(envelope: dict[str, Any]) -> str:
                 f"<td>{_badge(c_status.upper(), c_kind)}</td>"
                 f"<td>{_esc(cell.get('compiled'))}</td>"
                 f"<td><code>{_esc(cell.get('validate_result'))}</code></td>"
-                f'<td class="num">{_esc(cell.get("elapsed_ms"))}</td></tr>'
+                f'<td class="num">{_fmt_ms(cell.get("elapsed_ms"))}</td></tr>'
             )
         parts.append(
             "<h2>Matrix Cells</h2>"
@@ -424,14 +460,28 @@ def _format_compiler_matrix_html(envelope: dict[str, Any]) -> str:
             cs_pct = f" ({_signed(cs.get('percent_change'))}%)" if cs.get("percent_change") is not None else ""
             ct_pct = f" ({_signed(ct.get('percent_change'))}%)" if ct.get("percent_change") is not None else ""
             regressed = bool(entry.get("regressed"))
-            row_badge = _badge("REGRESSION", "err") if regressed else _badge("OK", "ok")
+            no_metrics = cs.get("baseline") is None and cs.get("candidate") is None
+            if no_metrics:
+                row_badge = _badge("N/A", "warn")
+            elif regressed:
+                row_badge = _badge("REGRESSION", "err")
+            else:
+                row_badge = _badge("OK", "ok")
+            cs_text = "n/a" if no_metrics else f"{_signed(cs.get('delta'))} B{cs_pct}"
+            rvv_text = (
+                "n/a"
+                if rvv.get("baseline") is None and rvv.get("candidate") is None
+                else f"{_signed(rvv.get('delta'))}%"
+            )
+            ct_delta = ct.get("delta")
+            ct_str = f"{'+' if ct_delta > 0 else ''}{ct_delta:.2f} ms" if isinstance(ct_delta, (int, float)) else _signed(ct_delta)
             rows.append(
                 f"<tr><td><code>{_esc(entry.get('candidate_id'))}</code></td>"
                 f"<td><code>{_esc(entry.get('baseline_id'))}</code></td>"
-                f'<td class="num">{_signed(cs.get("delta"))}{cs_pct}</td>'
-                f'<td class="num">{_signed(rvv.get("delta"))}%</td>'
+                f'<td class="num">{cs_text}</td>'
+                f'<td class="num">{rvv_text}</td>'
                 f'<td class="num">{_signed(vs.get("delta"))}</td>'
-                f'<td class="num">{_signed(ct.get("delta"))}{ct_pct}</td>'
+                f'<td class="num">{ct_str}{ct_pct}</td>'
                 f"<td>{row_badge}</td></tr>"
             )
             for reg in entry.get("regressions") or []:
@@ -442,8 +492,10 @@ def _format_compiler_matrix_html(envelope: dict[str, Any]) -> str:
         parts.append(
             f"<h2>Baseline Deltas (vs <code>{_esc(base_meta.get('requested'))}</code>)</h2>"
             "<table><thead><tr><th>Candidate</th><th>Baseline</th>"
-            '<th class="num">.text Delta (B)</th><th class="num">RVV Density Delta</th>'
-            '<th class="num">vset* Delta</th><th class="num">Compile Delta (ms)</th>'
+            '<th class="num" title="Change in executable .text section size (bytes)">.text Delta</th>'
+            '<th class="num" title="Change in share (%) of RVV 1.0 instructions in static disassembly">RVV Density Delta</th>'
+            '<th class="num" title="Change in vector configuration instructions (vsetvli/vsetivli/vsetvl)">vset* Delta</th>'
+            '<th class="num" title="Change in wall-clock compile time (milliseconds)">Compile Delta</th>'
             "<th>Status</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table>"
         )
@@ -475,6 +527,7 @@ def _format_compiler_matrix_html(envelope: dict[str, Any]) -> str:
         )
 
     parts.append(_diagnostics_html(diagnostics))
+    parts.append(_legend_html())
     return _document("OpenRV Lab — Compiler Matrix", envelope, "\n".join(parts))
 
 

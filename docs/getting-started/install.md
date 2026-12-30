@@ -1,6 +1,6 @@
 # Installation Guide
 
-OpenRV Lab 0.3.1 requires Python 3.10 or newer and has **zero third-party runtime Python dependencies** (standard library only). To inspect and disassemble RISC-V ELF binaries, at least one external binary-analysis backend must be installed on `PATH`.
+OpenRV Lab 0.5.0 requires Python 3.10 or newer and has **zero third-party runtime Python dependencies** (standard library only). To inspect and disassemble RISC-V ELF binaries, at least one external binary-analysis backend must be installed on `PATH`.
 
 ## 1. Python setup
 
@@ -16,8 +16,9 @@ pip install -e ".[dev]"
 Verify installation:
 
 ```bash
-rvkit --version   # prints: 0.3.1
+rvkit --version   # prints: 0.5.0
 rvkit --help
+rvkit doctor      # checks installed ELF, compiler, MLIR, QEMU, and perf tools
 ```
 
 ## 2. Required external backends (install at least one)
@@ -58,12 +59,23 @@ sudo apt install llvm
 
 > **Note:** A host-only `objdump` built without RISC-V target support may be able to read basic headers via `readelf` yet fail during disassembly (`objdump -d`). Installing `binutils-riscv64-linux-gnu` or `llvm` avoids this.
 
-## 3. Optional tools
+## 3. Optional tools (not required for bundled fixtures)
 
-- **Cross-compilers** (only needed to build new RISC-V ELF binaries from source, not to inspect existing ones):
+Core `rvkit inspect`, `rvkit isa`, `rvkit validate`, and `rvkit compare` work out of the box on the bundled `tests/fixtures/` binaries as soon as `readelf` and `objdump` are installed. Install the tools below only for the corresponding extra workflows:
+
+- **Cross-compilers** (only needed for `rvkit compiler build`/`matrix` or compiling new RISC-V ELFs from source):
   - `gcc-riscv64-linux-gnu` (RV64 Linux ELF)
+  - `clang` (with RISC-V backend enabled)
+  - `lld` (optional linker for Clang cross-builds)
   - `gcc-riscv64-unknown-elf` (bare-metal RV32/RV64 ELF)
-- **QEMU** (not invoked by `rvkit` commands; planned for future execution workflows).
+- **LLVM / MLIR tools** (strictly optional, for `integrations/mlir/lower.py`):
+  - `mlir-opt`, `mlir-translate`, `llc`, `opt`
+- **QEMU user-mode** (optional, for `rvkit bench --runner qemu-riscv64` and `rvkit runtime profile|diff --mode emulated`):
+  - `qemu-riscv64` (`sudo apt install qemu-user`)
+- **Linux `perf`** (optional, for `rvkit runtime profile|diff --mode native` on RISC-V Linux hosts):
+  - `perf` (`sudo apt install linux-tools-generic`)
+
+Run `rvkit doctor` at any time to see which capabilities are available on your machine and exact install hints for missing tools.
 
 ## 4. Verifying backend discovery
 
