@@ -76,6 +76,7 @@ def validate_elf(
         "present": None,
         "parsed_arch": None,
     }
+    resolved_path = str(elf_path.resolve())
     if readelf is None:
         missing = missing_tool_diagnostic("readelf")
         diagnostics.append(
@@ -87,7 +88,7 @@ def validate_elf(
             )
         )
     else:
-        hdr_res = run_tool([readelf.path, "-h", str(elf_path)], timeout=timeout)
+        hdr_res = run_tool([readelf.path, "-h", resolved_path], timeout=timeout)
         if hdr_res.ok:
             header = parse_readelf_header(hdr_res.stdout)
         else:
@@ -112,7 +113,7 @@ def validate_elf(
                 diagnostics=diagnostics,
             )
 
-        attr_res = run_tool([readelf.path, "-A", str(elf_path)], timeout=timeout)
+        attr_res = run_tool([readelf.path, "-A", resolved_path], timeout=timeout)
         if attr_res.ok:
             parsed_attrs = parse_readelf_arch_attributes(attr_res.stdout)
             declared_attributes = {"available": True, **parsed_attrs}
@@ -145,7 +146,7 @@ def validate_elf(
             )
         )
     else:
-        dis_res = run_tool([objdump.path, "-d", str(elf_path)], timeout=timeout)
+        dis_res = run_tool([objdump.path, "-d", resolved_path], timeout=timeout)
         if dis_res.ok:
             observed_disassembly = {"available": True, **parse_disassembly(dis_res.stdout)}
         else:

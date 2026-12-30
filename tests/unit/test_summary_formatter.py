@@ -48,6 +48,8 @@ def test_format_summary_compare_inspect_isa_and_bench(tmp_path: Path) -> None:
     assert "### `rvkit compare` (inspect) — DIFFERENCES FOUND" in md_ins
     assert "| Metric | Baseline | Candidate | Delta |" in md_ins
     assert "File size (bytes)" in md_ins
+    assert "| Symbols |" in md_ins
+    assert "| Relocations |" in md_ins
 
     isa_a = tmp_path / "isa_a.json"
     isa_b = tmp_path / "isa_b.json"

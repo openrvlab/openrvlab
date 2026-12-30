@@ -135,6 +135,7 @@ def _format_compare_summary(envelope: dict[str, Any]) -> str:
 
     if report_cmd == "inspect":
         size_deltas = diff.get("size_deltas") or {}
+        counts_deltas = diff.get("counts_deltas") or {}
         section_diff = diff.get("section_diff") or {}
         header_changes = diff.get("header_changes") or []
         lines.extend(
@@ -144,12 +145,12 @@ def _format_compare_summary(envelope: dict[str, Any]) -> str:
                 "| --- | ---: | ---: | ---: |",
             ]
         )
-        for label, key in (
-            ("File size (bytes)", "file_size_bytes"),
-            ("Symbols", "symbol_count"),
-            ("Relocations", "relocation_count"),
+        for label, source_map, key in (
+            ("File size (bytes)", size_deltas, "file_size_bytes"),
+            ("Symbols", counts_deltas, "symbols"),
+            ("Relocations", counts_deltas, "relocations"),
         ):
-            entry = size_deltas.get(key) or {}
+            entry = source_map.get(key) or {}
             if entry:
                 lines.append(
                     f"| {label} | {_cell(entry.get('baseline'))} | "

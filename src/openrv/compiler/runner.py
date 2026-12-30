@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
+import re
 import shutil
 import tempfile
 import time
@@ -52,6 +54,18 @@ def _resolve_compiler(
         if found is not None:
             return found, candidate
     return None, candidates[0]
+
+
+_SAFE_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _safe_profile_slug(profile_ref: str) -> str:
+    """Turn a built-in profile name or path into a collision-resistant filename slug."""
+    if _SAFE_PROFILE_NAME_RE.fullmatch(profile_ref) and ".." not in profile_ref:
+        return profile_ref
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(profile_ref).stem).strip(".-_") or "profile"
+    digest = hashlib.sha256(profile_ref.encode("utf-8")).hexdigest()[:8]
+    return f"{stem}-{digest}"
 
 
 def _install_hint(toolchain: str) -> str:
@@ -157,7 +171,26 @@ def build_source(
         )
 
     toolchain_version = probe_tool_version(compiler_path, timeout=5.0)
-    flags = derive_compiler_flags(profile, toolchain=toolchain, opt_level=opt_level, debug=debug)
+    try:
+        flags = derive_compiler_flags(profile, toolchain=toolchain, opt_level=opt_level, debug=debug)
+    except ValueError as exc:
+        return build_envelope(
+            command="compiler",
+            input_path=source_str,
+            status=STATUS_ERROR,
+            data={
+                "subcommand": "build",
+                "toolchain": toolchain,
+                "profile": {"name": profile["name"], "source": profile_source},
+            },
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="invalid_compiler_flags",
+                    message=str(exc),
+                )
+            ],
+        )
 
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     if output_path is None:
@@ -468,8 +501,8 @@ def run_matrix(
 ) -> dict[str, Any]:
     """Build ``source`` across a toolchain/profile matrix and compare ``isa`` outputs."""
     source_str = str(source)
-    clean_profiles = [p.strip() for p in profiles if p.strip()]
-    clean_toolchains = [t.strip() for t in toolchains if t.strip()]
+    clean_profiles = list(dict.fromkeys(p.strip() for p in profiles if p.strip()))
+    clean_toolchains = list(dict.fromkeys(t.strip() for t in toolchains if t.strip()))
 
     if not clean_profiles or not clean_toolchains:
         return build_envelope(
@@ -500,8 +533,15 @@ def run_matrix(
     any_failed = False
 
     try:
+        used_ids: set[str] = set()
         for toolchain, profile_ref in itertools.product(clean_toolchains, clean_profiles):
-            cell_id = f"{toolchain}-{profile_ref}"
+            base_id = f"{toolchain}-{_safe_profile_slug(profile_ref)}"
+            cell_id = base_id
+            suffix = 2
+            while cell_id in used_ids:
+                cell_id = f"{base_id}-{suffix}"
+                suffix += 1
+            used_ids.add(cell_id)
             out_elf = work_dir / f"{cell_id}.elf"
             res = build_source(
                 source,
