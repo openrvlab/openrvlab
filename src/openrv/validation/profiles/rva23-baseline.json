@@ -1,16 +1,16 @@
 {
   "schema_version": "1.0",
   "name": "rva23-baseline",
-  "description": "Conservative RVA23-class 64-bit little-endian RISC-V baseline profile (RV64GCV + H + Zba/Zbb/Zbs, lp64d).",
+  "description": "Conservative RVA23U64-class 64-bit little-endian RISC-V userspace baseline profile (RV64GCV + Zba/Zbb/Zbs, lp64d).",
   "expectations": {
     "elf_class": "ELF64",
     "machine": "RISC-V",
     "endianness": "little",
     "abi": "lp64d",
     "required_base_isa": "rv64i",
-    "required_extensions": ["i", "m", "a", "f", "d", "c", "v", "h", "zicsr", "zifencei", "zba", "zbb", "zbs"],
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "v", "zicsr", "zifencei", "zba", "zbb", "zbs"],
     "disallowed_extensions": [],
     "required_tools": ["readelf", "objdump"]
   },
-  "notes": "Conservative baseline covering core RVA23 expectations (RV64GC, RVV 1.0, hypervisor 'h', and Zba/Zbb/Zbs). Does not enumerate every ratified RVA23 sub-extension. Physical RVA23 hardware validation is currently pending; passing this profile does not guarantee execution on a physical CPU."
+  "notes": "Conservative userspace baseline covering core RVA23U64 expectations (RV64GC, RVV 1.0, and Zba/Zbb/Zbs). Excludes hypervisor 'h', which is mandated only by RVA23S64 (supervisor profile), not RVA23U64 applications. Does not enumerate every ratified RVA23 sub-extension. Physical RVA23 hardware validation is currently pending; passing this profile does not guarantee execution on a physical CPU."
 }

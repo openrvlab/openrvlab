@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 from typing import Any
 
 from openrv.binary.metadata import (
@@ -84,10 +85,12 @@ def inspect_elf(
 
     header = parse_readelf_header(header_res.stdout)
 
-    sections: list[dict[str, Any]] = []
+    sections: list[dict[str, Any]] | None = None
+    sections_ok = False
     sec_res = run_tool([readelf.path, "-S", "-W", resolved_path], timeout=timeout)
     if sec_res.ok:
         sections = parse_readelf_sections(sec_res.stdout)
+        sections_ok = True
     else:
         diagnostics.append(
             Diagnostic(
@@ -97,7 +100,7 @@ def inspect_elf(
             )
         )
 
-    segments: list[dict[str, Any]] = []
+    segments: list[dict[str, Any]] | None = None
     seg_res = run_tool([readelf.path, "-l", "-W", resolved_path], timeout=timeout)
     if seg_res.ok:
         segments = parse_readelf_segments(seg_res.stdout)
@@ -137,7 +140,7 @@ def inspect_elf(
         )
 
     has_comment_section = (
-        any(sec.get("name") == ".comment" for sec in sections) if sections else True
+        any(sec.get("name") == ".comment" for sec in sections) if sections_ok and sections is not None else True
     )
     if not has_comment_section:
         producer: dict[str, Any] = {
@@ -165,11 +168,23 @@ def inspect_elf(
                 )
             )
 
-    size_summary = summarize_sections(sections, preview.file_size)
+    if sections_ok and sections is not None:
+        size_summary = summarize_sections(sections, preview.file_size)
+    else:
+        size_summary = {
+            "file_size_bytes": preview.file_size,
+            "text_bytes": None,
+            "rodata_bytes": None,
+            "data_bytes": None,
+            "bss_bytes": None,
+            "alloc_bytes": None,
+            "section_count": None,
+            "total_non_nobits_section_bytes": None,
+        }
 
     has_note_section = (
         any(sec.get("type") == "NOTE" or str(sec.get("name", "")).startswith(".note") for sec in sections)
-        if sections
+        if sections_ok and sections is not None
         else True
     )
     if not has_note_section:
@@ -200,11 +215,36 @@ def inspect_elf(
                 )
             )
 
-    has_debug_info = any(sec.get("name") == ".debug_info" for sec in sections)
-    if not has_debug_info:
+    if not sections_ok or sections is None:
+        dwarf_producer = missing_dwarf_producer_metadata(
+            "Section headers unavailable; could not check .debug_info."
+        )
+    elif not any(sec.get("name") == ".debug_info" for sec in sections):
         dwarf_producer = missing_dwarf_producer_metadata(
             "No .debug_info section present (binary may be stripped or compiled without -g)."
         )
+    elif readelf.flavor == "llvm":
+        empty_path = search_path is not None and search_path == ""
+        llvm_dwarfdump = None if empty_path else shutil.which("llvm-dwarfdump", path=search_path)
+        if llvm_dwarfdump is None:
+            dwarf_producer = missing_dwarf_producer_metadata(
+                "llvm-readelf does not support '--debug-dump=info' and 'llvm-dwarfdump' was not found on PATH."
+            )
+        else:
+            dwarf_res = run_tool([llvm_dwarfdump, "--debug-info", resolved_path], timeout=timeout)
+            if dwarf_res.ok:
+                dwarf_producer = parse_readelf_dwarf_producers(dwarf_res.stdout)
+            else:
+                dwarf_producer = missing_dwarf_producer_metadata(
+                    "Failed to read DWARF debug info with 'llvm-dwarfdump --debug-info'."
+                )
+                diagnostics.append(
+                    Diagnostic(
+                        level="warning",
+                        code="dwarf_producer_unavailable",
+                        message="Failed to read DWARF info with 'llvm-dwarfdump --debug-info'.",
+                    )
+                )
     else:
         dwarf_res = run_tool([readelf.path, "--debug-dump=info", resolved_path], timeout=timeout)
         if dwarf_res.ok:

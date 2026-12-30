@@ -122,7 +122,12 @@ def diff_static_dynamic(
     )
     ratio = (
         round(dyn_insns / static_total, 2)
-        if (dyn_insns is not None and isinstance(static_total, int) and static_total > 0)
+        if (
+            dyn_source == "dynamic_native"
+            and dyn_insns is not None
+            and isinstance(static_total, int)
+            and static_total > 0
+        )
         else None
     )
 

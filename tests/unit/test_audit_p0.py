@@ -150,7 +150,7 @@ def test_loader_and_compare_handle_binary_non_utf8_and_deep_json(
     deep = tmp_path / "deep.json"
     deep.write_text("{}", encoding="utf-8")
 
-    def raise_recursion(_text: str):
+    def raise_recursion(_text: str, **_kwargs):
         raise RecursionError("maximum recursion depth exceeded")
 
     monkeypatch.setattr("openrv.validation.loader.json.loads", raise_recursion)

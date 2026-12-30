@@ -333,19 +333,19 @@ class RV64IMInterpreter:
     def load_bytes(self, addr: int, data: bytes) -> None:
         base = _u64(addr)
         for i, byte in enumerate(data):
-            self.mem[base + i] = byte
+            self.mem[_u64(base + i)] = byte
 
     def read_u(self, addr: int, size: int) -> int:
         base = _u64(addr)
         val = 0
         for i in range(size):
-            val |= self.mem.get(base + i, 0) << (8 * i)
+            val |= self.mem.get(_u64(base + i), 0) << (8 * i)
         return val
 
     def write_u(self, addr: int, size: int, val: int) -> None:
         base = _u64(addr)
         for i in range(size):
-            self.mem[base + i] = (val >> (8 * i)) & 0xFF
+            self.mem[_u64(base + i)] = (val >> (8 * i)) & 0xFF
 
     def get_reg(self, idx: int) -> int:
         return 0 if idx == 0 else self.regs[idx]
@@ -851,6 +851,9 @@ class RV64IMInterpreter:
         trace: list[dict[str, Any]] = []
         watch_events: list[dict[str, Any]] = []
 
+        if not self.halted:
+            self.halt_reason = None
+
         while not self.halted and self.steps < max_steps:
             if self.pc in bp_set:
                 self.halt_reason = "breakpoint_hit"
@@ -899,6 +902,9 @@ class RV64IMInterpreter:
         return summary
 
 
+_MAX_ELF_BYTES = 64 * 1024 * 1024  # 64 MiB ceiling for experimental interpreter
+
+
 def step_elf(
     elf_path: str | Path,
     *,
@@ -911,6 +917,21 @@ def step_elf(
     """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
     path_str = str(elf_path)
     path = Path(elf_path)
+
+    if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="invalid_max_steps",
+                    message=f"max_steps must be a positive integer, got {max_steps!r}.",
+                )
+            ],
+        )
 
     try:
         bp_set = {parse_addr(b) for b in (breakpoints or [])}
@@ -980,6 +1001,21 @@ def step_elf(
             ],
         )
 
+    file_size = path.stat().st_size
+    if file_size > _MAX_ELF_BYTES:
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="unsupported_elf",
+                    message=f"ELF file exceeds interpreter limit ({file_size} bytes > {_MAX_ELF_BYTES} bytes).",
+                )
+            ],
+        )
     raw = path.read_bytes()
     if len(raw) < 64 or raw[:4] != b"\x7fELF":
         return build_envelope(
@@ -1026,6 +1062,21 @@ def step_elf(
     e_phoff = struct.unpack_from("<Q", raw, 32)[0]
     e_phentsize, e_phnum = struct.unpack_from("<HH", raw, 54)
 
+    if e_phnum > 0 and e_phentsize < 56:
+        return build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="unsupported_elf",
+                    message=f"Invalid ELF64 program header entry size: {e_phentsize} (expected >= 56).",
+                )
+            ],
+        )
+
     interp = RV64IMInterpreter(
         pc=e_entry,
         sp=sp_init,
@@ -1039,6 +1090,23 @@ def step_elf(
             break
         p_type, _p_flags, p_offset, p_vaddr, _p_paddr, p_filesz = struct.unpack_from("<IIQQQQ", raw, off)
         if p_type == 1 and p_filesz > 0:  # PT_LOAD
+            if p_offset > len(raw) or p_offset + p_filesz > len(raw):
+                return build_envelope(
+                    command="runtime",
+                    input_path=path_str,
+                    status=STATUS_ERROR,
+                    data={"subcommand": "step", "experimental": True},
+                    diagnostics=[
+                        Diagnostic(
+                            level="error",
+                            code="unsupported_elf",
+                            message=(
+                                f"Malformed PT_LOAD segment {idx}: offset={p_offset} + filesz={p_filesz} "
+                                f"exceeds file size ({len(raw)})."
+                            ),
+                        )
+                    ],
+                )
             interp.load_bytes(p_vaddr, raw[p_offset : p_offset + p_filesz])
             loaded_segments += 1
 

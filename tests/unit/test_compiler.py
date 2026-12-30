@@ -66,7 +66,7 @@ def test_derive_compiler_flags_across_profiles() -> None:
         ("rv64gcv", "rv64imafdcv_zicsr_zifencei", "lp64d"),
         ("banana-pi-f3", "rv64imafdcv_zba_zbb_zicsr_zifencei", "lp64d"),
         ("visionfive2", "rv64imafdc_zba_zbb_zicsr_zifencei", "lp64d"),
-        ("rva23-baseline", "rv64imafdcvh_zba_zbb_zbs_zicsr_zifencei", "lp64d"),
+        ("rva23-baseline", "rv64imafdcv_zba_zbb_zbs_zicsr_zifencei", "lp64d"),
         ("rv32imac", "rv32imac", "ilp32"),
     ):
         profile, _, err = load_profile(profile_name)

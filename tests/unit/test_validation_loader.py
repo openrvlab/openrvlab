@@ -109,7 +109,8 @@ def test_load_builtin_profile_rva23_baseline() -> None:
     assert profile["schema_version"] == "1.0"
     assert profile["expectations"]["elf_class"] == "ELF64"
     assert profile["expectations"]["abi"] == "lp64d"
-    assert {"v", "h", "zba", "zbb", "zbs"}.issubset(set(profile["expectations"]["required_extensions"]))
+    assert {"v", "zba", "zbb", "zbs"}.issubset(set(profile["expectations"]["required_extensions"]))
+    assert "h" not in profile["expectations"]["required_extensions"]
 
 
 def test_list_builtin_profile_details() -> None:

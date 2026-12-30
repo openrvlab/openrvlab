@@ -8,4 +8,4 @@ from typing import Any
 
 def format_json(envelope: dict[str, Any]) -> str:
     """Serialize a v1.0 OpenRV Lab envelope dictionary as clean indented JSON."""
-    return json.dumps(envelope, indent=2, ensure_ascii=False)
+    return json.dumps(envelope, indent=2, ensure_ascii=False, allow_nan=False)

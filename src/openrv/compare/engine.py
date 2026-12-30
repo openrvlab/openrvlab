@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +28,13 @@ BENCH_COMPARE_DISCLAIMER = (
 )
 
 
+def _reject_non_finite(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant is not allowed: {token}")
+
+
 def _float_delta(a: Any, b: Any) -> dict[str, float | None]:
-    a_val = float(a) if isinstance(a, (int, float)) and not isinstance(a, bool) else None
-    b_val = float(b) if isinstance(b, (int, float)) and not isinstance(b, bool) else None
+    a_val = float(a) if isinstance(a, (int, float)) and not isinstance(a, bool) and math.isfinite(a) else None
+    b_val = float(b) if isinstance(b, (int, float)) and not isinstance(b, bool) and math.isfinite(b) else None
     delta = round(b_val - a_val, 4) if (a_val is not None and b_val is not None) else None
     pct = (
         round(((b_val - a_val) / a_val) * 100.0, 2)
@@ -113,8 +118,8 @@ def load_report(path: str | Path) -> tuple[dict[str, Any] | None, Diagnostic | N
         )
 
     try:
-        payload = json.loads(raw_text)
-    except (json.JSONDecodeError, RecursionError) as exc:
+        payload = json.loads(raw_text, parse_constant=_reject_non_finite)
+    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
         return None, Diagnostic(
             level="error",
             code="invalid_json",
@@ -255,11 +260,11 @@ def _diff_inspect(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple
 
     has_diff = bool(
         header_changes
-        or any(v["delta"] not in (0, None) for v in size_deltas.values())
+        or any(v["baseline"] != v["candidate"] for v in size_deltas.values())
         or sec_added
         or sec_removed
         or sec_resized
-        or any(v["delta"] not in (0, None) for v in counts_deltas.values())
+        or any(v["baseline"] != v["candidate"] for v in counts_deltas.values())
         or producer_diff["changed"]
     )
 
@@ -305,13 +310,19 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
         base_vec_attr.get("other_vector_extensions") or [],
         cand_vec_attr.get("other_vector_extensions") or [],
     )
+    vendor_vec_diff = _set_diff(
+        base_vec_attr.get("vendor_vector_extensions") or [],
+        cand_vec_attr.get("vendor_vector_extensions") or [],
+    )
     vec_attr_changed = bool(
         bool(base_vec_attr.get("declared_vector_present")) != bool(cand_vec_attr.get("declared_vector_present"))
         or bool(base_vec_attr.get("has_v_extension")) != bool(cand_vec_attr.get("has_v_extension"))
+        or bool(base_vec_attr.get("draft_rvv_0p7_detected")) != bool(cand_vec_attr.get("draft_rvv_0p7_detected"))
         or base_vec_attr.get("min_vlen_bits") != cand_vec_attr.get("min_vlen_bits")
         or zve_diff["added"] or zve_diff["removed"]
         or zvl_diff["added"] or zvl_diff["removed"]
         or other_vec_diff["added"] or other_vec_diff["removed"]
+        or vendor_vec_diff["added"] or vendor_vec_diff["removed"]
     )
 
     declared_diff = {
@@ -329,6 +340,10 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
         "vector_attributes": {
             "baseline_present": bool(base_vec_attr.get("declared_vector_present")),
             "candidate_present": bool(cand_vec_attr.get("declared_vector_present")),
+            "baseline_has_v": bool(base_vec_attr.get("has_v_extension")),
+            "candidate_has_v": bool(cand_vec_attr.get("has_v_extension")),
+            "baseline_draft_rvv_0p7": bool(base_vec_attr.get("draft_rvv_0p7_detected")),
+            "candidate_draft_rvv_0p7": bool(cand_vec_attr.get("draft_rvv_0p7_detected")),
             "baseline_min_vlen_bits": base_vec_attr.get("min_vlen_bits"),
             "candidate_min_vlen_bits": cand_vec_attr.get("min_vlen_bits"),
             "added_zve": zve_diff["added"],
@@ -337,6 +352,8 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
             "removed_zvl": zvl_diff["removed"],
             "added_other_vector": other_vec_diff["added"],
             "removed_other_vector": other_vec_diff["removed"],
+            "added_vendor_vector": vendor_vec_diff["added"],
+            "removed_vendor_vector": vendor_vec_diff["removed"],
             "changed": vec_attr_changed,
         },
     }
@@ -358,13 +375,20 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
         cand_obs.get("inferred_extension_names") or [],
     )
 
-    base_vec_obs = base_obs.get("vector_summary") or {}
-    cand_vec_obs = cand_obs.get("vector_summary") or {}
-    base_cls = base_vec_obs.get("by_class") or {}
-    cand_cls = cand_vec_obs.get("by_class") or {}
+    base_vec_raw = base_obs.get("vector_summary")
+    cand_vec_raw = cand_obs.get("vector_summary")
+    base_has_vec = isinstance(base_vec_raw, dict)
+    cand_has_vec = isinstance(cand_vec_raw, dict)
+    base_vec_obs = base_vec_raw if base_has_vec else {}
+    cand_vec_obs = cand_vec_raw if cand_has_vec else {}
+    base_cls = (base_vec_obs.get("by_class") or {}) if base_has_vec else {}
+    cand_cls = (cand_vec_obs.get("by_class") or {}) if cand_has_vec else {}
     all_classes = sorted(set(base_cls) | set(cand_cls))
     by_class_deltas = {
-        cls: _num_delta(base_cls.get(cls, 0), cand_cls.get(cls, 0))
+        cls: _num_delta(
+            base_cls.get(cls, 0) if base_has_vec else None,
+            cand_cls.get(cls, 0) if cand_has_vec else None,
+        )
         for cls in all_classes
     }
     vec_mnem_diff = _set_diff(
@@ -372,8 +396,8 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
         [m["mnemonic"] for m in (cand_vec_obs.get("mnemonics") or [])],
     )
     vec_total_delta = _num_delta(
-        base_vec_obs.get("total_vector_instructions") if base_vec_obs else 0,
-        cand_vec_obs.get("total_vector_instructions") if cand_vec_obs else 0,
+        base_vec_obs.get("total_vector_instructions") if base_has_vec else None,
+        cand_vec_obs.get("total_vector_instructions") if cand_has_vec else None,
     )
 
     observed_diff = {
@@ -395,10 +419,10 @@ def _diff_isa(base_data: dict[str, Any], cand_data: dict[str, Any]) -> tuple[dic
         or ext_diff["added"]
         or ext_diff["removed"]
         or vec_attr_changed
-        or any(v["delta"] not in (0, None) for v in instruction_deltas.values())
+        or any(v["baseline"] != v["candidate"] for v in instruction_deltas.values())
         or hint_diff["added"]
         or hint_diff["removed"]
-        or (vec_total_delta["delta"] not in (0, None))
+        or (vec_total_delta["baseline"] != vec_total_delta["candidate"])
         or vec_mnem_diff["added"]
         or vec_mnem_diff["removed"]
     )
@@ -502,7 +526,7 @@ def _diff_bench(
         )
 
     has_diff = bool(
-        any(v["delta"] not in (0, 0.0, None) for v in timing_deltas.values())
+        any(v["baseline"] != v["candidate"] for v in timing_deltas.values())
         or environment_changes
         or any(entry["changed"] for entry in run_metadata.values())
     )
