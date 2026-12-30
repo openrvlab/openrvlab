@@ -720,6 +720,10 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
             ]
         )
     elif sub == "step":
+        profile = data.get("profile")
+        if isinstance(profile, dict) and profile.get("name"):
+            source = profile.get("source") or "unknown source"
+            lines.append(f"Profile: {profile.get('name')} ({source})")
         final_pc = data.get("final_pc")
         halt_reason = data.get("halt_reason")
         lines.extend(
@@ -731,7 +735,25 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
                 f"Halt reason: {_fmt(halt_reason)}",
             ]
         )
-        if halt_reason == "illegal_instruction":
+        if halt_reason == "profile_extension_disallowed":
+            trap = profile.get("trap") if isinstance(profile, dict) else None
+            if isinstance(trap, dict) and trap.get("message"):
+                lines.append(f"Trap:        {trap['message']}")
+            trap_diag = next(
+                (
+                    d
+                    for d in (envelope.get("diagnostics") or [])
+                    if d.get("code") == "profile_extension_disallowed" and d.get("hint")
+                ),
+                None,
+            )
+            if trap_diag is not None:
+                lines.append(f"Hint:        {trap_diag['hint']}")
+            elif isinstance(trap, dict) and trap.get("profile"):
+                lines.append(
+                    f"Hint:        Simulated trap based on profile '{trap['profile']}' (not physical hardware execution)."
+                )
+        elif halt_reason == "illegal_instruction":
             if final_pc == 0:
                 lines.append(
                     "Note:        program returned from _start to ra=0x0 (normal end for bare sample without exit syscall)."

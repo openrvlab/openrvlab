@@ -329,6 +329,57 @@ def _format_runtime_summary(envelope: dict[str, Any]) -> str:
     sub = data.get("subcommand", "unknown")
     diagnostics = envelope.get("diagnostics") or []
 
+    if sub == "step":
+        lines = [
+            f"### `rvkit runtime step` [experimental] — {str(envelope.get('status', 'unknown')).upper()}",
+            "",
+            f"- **File:** `{_cell((envelope.get('input') or {}).get('path'))}`",
+        ]
+        profile = data.get("profile")
+        if isinstance(profile, dict) and profile.get("name"):
+            source = profile.get("source")
+            suffix = f" (`{_cell(source)}`)" if source else ""
+            lines.append(f"- Profile: {_cell(profile.get('name'))}{suffix}")
+
+        if envelope.get("status") == "error":
+            lines.extend(_format_diagnostics_md(diagnostics))
+            return "\n".join(lines)
+
+        entry_pc = data.get("entry_point")
+        final_pc = data.get("final_pc")
+        halt_reason = data.get("halt_reason")
+        lines.extend(
+            [
+                f"- **Entry PC:** `0x{entry_pc:x}`" if isinstance(entry_pc, int) else "- **Entry PC:** unknown",
+                f"- **Final PC:** `0x{final_pc:x}`" if isinstance(final_pc, int) else "- **Final PC:** unknown",
+                f"- **Steps:** `{_cell(data.get('steps'))}`",
+                f"- **Halt reason:** `{_cell(halt_reason)}`",
+            ]
+        )
+        if halt_reason == "profile_extension_disallowed":
+            trap = profile.get("trap") if isinstance(profile, dict) else None
+            if isinstance(trap, dict) and trap.get("message"):
+                lines.append("")
+                lines.append(f"> **Simulated trap:** {_cell(trap['message'])}")
+            trap_diag = next(
+                (
+                    d
+                    for d in diagnostics
+                    if d.get("code") == "profile_extension_disallowed" and d.get("hint")
+                ),
+                None,
+            )
+            if trap_diag is not None:
+                lines.append(f"> **Hint:** {_cell(trap_diag['hint'])}")
+        lines.extend(_format_diagnostics_md(diagnostics))
+        lines.extend(
+            [
+                "",
+                "> Educational experimental interpreter only (no cycle counts, no Linux syscall emulation, not silicon execution).",
+            ]
+        )
+        return "\n".join(lines)
+
     if sub != "diff":
         return "\n".join(
             [
