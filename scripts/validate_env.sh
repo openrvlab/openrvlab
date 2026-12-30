@@ -575,17 +575,29 @@ echo "Smoke checks:"
 printf '%s' "${SMOKE_ROWS}" | sed 's/^/  /'
 echo "Overall status: $([[ "${OVERALL_FAIL}" -eq 0 ]] && echo "PASS" || echo "FAIL")"
 
-# Check whether a published report for this machine type already exists.
+# Check whether a published report for this machine type already exists
+# (includes known label aliases for previously published board snapshots).
 RUN_FOLDER_NAME="$(basename "${OUTPUT_DIR}")"
 MACHINE_PUBLISHED_DIR="${PUBLISHED_DIR}/${SAFE_LABEL}"
 EXISTING_PUBLISHED=0
-if [[ -d "${MACHINE_PUBLISHED_DIR}" ]] && find "${MACHINE_PUBLISHED_DIR}" -mindepth 2 -maxdepth 2 -name "validation-report.md" 2>/dev/null | grep -q .; then
-  EXISTING_PUBLISHED=1
-fi
+EXISTING_MATCH_DIR="${MACHINE_PUBLISHED_DIR}"
+ALIAS_LABELS=("${SAFE_LABEL}")
+case "${SAFE_LABEL}" in
+  visionfive2) ALIAS_LABELS+=("starfive-visionfive-2-v1.3b") ;;
+  starfive-visionfive-2-v1.3b) ALIAS_LABELS+=("visionfive2") ;;
+esac
+for cand_label in "${ALIAS_LABELS[@]}"; do
+  cand_dir="${PUBLISHED_DIR}/${cand_label}"
+  if [[ -d "${cand_dir}" ]] && find "${cand_dir}" -mindepth 2 -maxdepth 2 -name "validation-report.md" 2>/dev/null | grep -q .; then
+    EXISTING_PUBLISHED=1
+    EXISTING_MATCH_DIR="${cand_dir}"
+    break
+  fi
+done
 
 echo ""
 if [[ "${EXISTING_PUBLISHED}" -eq 1 ]]; then
-  echo "Published report status: A report for '${SAFE_LABEL}' already exists in ${MACHINE_PUBLISHED_DIR}."
+  echo "Published report status: A report for '${SAFE_LABEL}' already exists in ${EXISTING_MATCH_DIR}."
 else
   echo "Help us grow OpenRV Lab!"
   echo "We don't have a validation report for machine type '${SAFE_LABEL}' (${ARCH}) yet."

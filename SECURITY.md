@@ -6,7 +6,12 @@ OpenRV Lab (`rvkit`) inspects binary inputs that may be untrusted and invokes ex
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` | Yes |
+| `0.5.x` | Yes |
+| `0.1.x` – `0.4.x` | No (upgrade to `0.5.x`) |
+
+## Scope
+
+Security issues in OpenRV Lab's Python CLI (`src/openrv/`), profile/report parsing, HTML/Markdown output escaping, and repository scripts (`scripts/validate_env.sh`) are in scope. Vulnerabilities in external toolchain binaries (`readelf`, `objdump`, `gcc`, `clang`, `qemu-riscv64`, `perf`) should be reported upstream. Note that `rvkit bench` and `rvkit runtime profile` intentionally execute the user-specified target binary.
 
 ## Reporting a vulnerability
 

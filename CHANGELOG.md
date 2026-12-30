@@ -4,6 +4,23 @@ All notable changes to OpenRV Lab are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Experimental `rvkit runtime {profile,step,diff}` commands, debugging features (breakpoints/watchpoints/JSONL trace), RV64C decoding, and RVV awareness (#57, #69, #70).
+- `rvkit doctor [--format text|json|summary]` host/toolchain diagnostic command (#70).
+- Vectorizing MLIR lowering pipeline (`--enable-vector` / `linalg-to-vector`), `integrations/mlir/compare_codegen.py`, and `compiler matrix` baseline regression gating (#58, #71).
+- Self-contained offline HTML reporting (`--format html`) for `compare` and `compiler matrix`, plus Cloud-V native smoke run (#59, #72).
+- Student-friendly UX polish, legends, error clarity, and `0.5.0` docs (#73).
+
+### Changed
+- `rva23-baseline` now models `RVA23U64` userspace (removes supervisor-only hypervisor extension `h`).
+- CI workflow adds `permissions: contents: read`, Python `3.14`, pip caching, timeouts, and strict `rvkit validate` smoke gating; `riscv-hardware.yml` validates with `--strict` and traps temp files.
+
+### Fixed
+- Security, input-safety, parser, locale (`LC_ALL=C`), LLVM DWARF (`llvm-dwarfdump`), `perf`/`qemu` trace separation, `compare` `counts_deltas` / `None` vs `0` / `NaN` rejection, `runtime step --format jsonl` error contract, POSIX `--` handling, and `summary_formatter.py` Markdown escaping/nested backticks (audit PRs P0/P1/P2).
+- Fixed broken `<(...)` demo command in `tests/fixtures/README.md` and added VisionFive 2 label alias lookup in `scripts/validate_env.sh`.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
