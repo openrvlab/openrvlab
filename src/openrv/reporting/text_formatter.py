@@ -2,11 +2,56 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+_TAG_ARCH_RE = re.compile(r"Tag_RISCV_arch '([^']+)'")
 
 
 def _fmt(value: Any) -> str:
     return "unknown" if value is None else str(value)
+
+
+def _fmt_ms(value: Any) -> str:
+    if isinstance(value, (int, float)):
+        return f"{value:.2f}"
+    return _fmt(value)
+
+
+def _fmt_metrics(metrics: Any) -> str:
+    if not isinstance(metrics, dict) or not metrics:
+        return "none"
+    return ", ".join(f"{k}={_fmt(v)}" for k, v in metrics.items())
+
+
+def _source_gloss(source: Any) -> str:
+    if source == "static_disassembly":
+        return "instructions present in binary"
+    if source == "dynamic_emulated":
+        return "QEMU trace counts, not silicon cycles"
+    if source == "dynamic_native":
+        return "hardware perf counters"
+    return "source"
+
+
+def _fmt_delta_unit(entry: dict[str, Any], unit: str = "", *, decimals: int | None = None) -> str:
+    b = entry.get("baseline")
+    c = entry.get("candidate")
+    d = entry.get("delta")
+    if decimals is not None:
+        b_str = f"{b:.{decimals}f}" if isinstance(b, (int, float)) else _fmt(b)
+        c_str = f"{c:.{decimals}f}" if isinstance(c, (int, float)) else _fmt(c)
+        d_str = f"{'+' if d > 0 else ''}{d:.{decimals}f}" if isinstance(d, (int, float)) else None
+    else:
+        b_str = _fmt(b)
+        c_str = _fmt(c)
+        d_str = f"{'+' if d > 0 else ''}{d}" if d is not None else None
+    suffix = f" {unit}" if unit else ""
+    if d_str is None:
+        if b is None and c is None:
+            return "n/a"
+        return f"{b_str}{suffix} -> {c_str}{suffix}"
+    return f"{b_str} -> {c_str} ({d_str}){suffix}"
 
 
 def _format_diagnostics(diagnostics: list[dict[str, Any]]) -> list[str]:
@@ -142,9 +187,14 @@ def format_inspect_text(envelope: dict[str, Any]) -> str:
             if parts:
                 lines.append(f"  Parsed flags: {', '.join(parts)}")
         else:
-            lines.append(
-                f"  Status: {dwarf_producer.get('status', 'not_checked')} (producer_flags: null)"
-            )
+            status = dwarf_producer.get("status", "not_checked")
+            if status == "not_checked":
+                lines.append(
+                    "  Status: not_checked — no DWARF debug info found "
+                    "(recompile with -g to capture compiler flags)"
+                )
+            else:
+                lines.append(f"  Status: {status}")
 
     notes = data.get("notes") or {}
     if notes.get("present"):
@@ -220,8 +270,8 @@ def format_isa_text(envelope: dict[str, Any]) -> str:
     else:
         lines.append(f"  Decoded insns:      {_fmt(observed.get('total_decoded_instructions'))}")
         lines.append(f"  Unique mnemonics:   {_fmt(observed.get('unique_mnemonic_count'))}")
-        lines.append(f"  16-bit compressed:  {_fmt(observed.get('compressed_16bit_count'))}")
-        lines.append(f"  32-bit standard:    {_fmt(observed.get('uncompressed_32bit_count'))}")
+        lines.append(f"  16-bit compressed (C ext): {_fmt(observed.get('compressed_16bit_count'))}")
+        lines.append(f"  32-bit standard:           {_fmt(observed.get('uncompressed_32bit_count'))}")
         lines.append(f"  Decode anomalies:   {_fmt(observed.get('decode_anomaly_count'))}")
         hints = observed.get("inferred_extension_hints") or []
         if hints:
@@ -243,10 +293,15 @@ def format_isa_text(envelope: dict[str, Any]) -> str:
             by_class = vec_obs.get("by_class") or {}
             cls_str = ", ".join(f"{k}:{v}" for k, v in by_class.items())
             lines.append(f"  RVV observed:       {total_vec} insns ({cls_str})")
+            if by_class.get("config"):
+                lines.append(
+                    "  RVV note:           config = vector setup instructions (vsetvli/vsetivli/vsetvl)"
+                )
             vec_mnems = vec_obs.get("mnemonics") or []
             if vec_mnems:
                 vm_str = ", ".join(f"{m['mnemonic']}:{m['count']}" for m in vec_mnems[:10])
-                lines.append(f"  RVV mnemonics:      {vm_str}")
+                vm_suffix = f" (+{len(vec_mnems) - 10} more)" if len(vec_mnems) > 10 else ""
+                lines.append(f"  RVV mnemonics:      {vm_str}{vm_suffix}")
 
     limitations = data.get("limitations") or []
     if limitations:
@@ -298,11 +353,20 @@ def format_validate_text(envelope: dict[str, Any]) -> str:
     summary = data.get("summary", {})
     checks = data.get("checks", [])
 
+    declared_arch_once: str | None = None
+    for check in checks:
+        ev = str(check.get("evidence", ""))
+        match = _TAG_ARCH_RE.search(ev)
+        if match:
+            declared_arch_once = match.group(1)
+            break
+
     lines.extend(
         [
             "",
             "Backend:",
             *_format_backend_lines(backend),
+            *(["" , f"Declared arch: {declared_arch_once}"] if declared_arch_once else []),
             "",
             f"Result: {str(data.get('result', 'unknown')).upper()} "
             f"({summary.get('pass', 0)} pass, {summary.get('fail', 0)} fail, "
@@ -314,7 +378,12 @@ def format_validate_text(envelope: dict[str, Any]) -> str:
 
     for check in checks:
         status_label = str(check["status"]).upper()
-        lines.append(f"  [{status_label:<11}] {check['id']}: {check['evidence']}")
+        evidence = str(check.get("evidence", ""))
+        if declared_arch_once:
+            evidence = re.sub(r"declared Tag_RISCV_arch '[^']+'", "declared attributes", evidence)
+            evidence = re.sub(r"^Tag_RISCV_arch '[^']+' declares", "Declared attributes declare", evidence)
+            evidence = _TAG_ARCH_RE.sub("declared attributes", evidence)
+        lines.append(f"  [{status_label:<11}] {check['id']}: {evidence}")
 
     disclaimer = data.get("disclaimer")
     if disclaimer:
@@ -553,7 +622,7 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
                     f"  Toolchain:   {build.get('compiler_name')} ({_fmt(build.get('compiler_version'))})",
                     f"  Profile:     {(build.get('profile') or {}).get('name')}",
                     f"  Flags:       {' '.join(build.get('derived_flags') or [])}",
-                    f"  Compiled:    {build.get('compiled')} (rc={_fmt(build.get('returncode'))}, {_fmt(build.get('elapsed_ms'))} ms)",
+                    f"  Compiled:    {build.get('compiled')} (rc={_fmt(build.get('returncode'))}, {_fmt_ms(build.get('elapsed_ms'))} ms)",
                 ]
             )
         post = data.get("post_build") or {}
@@ -567,22 +636,43 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
             lines.append(
                 f"  [{cell.get('status')}] {cell.get('id'):<28} "
                 f"compiled={cell.get('compiled')} validate={_fmt(cell.get('validate_result'))} "
-                f"elapsed={_fmt(cell.get('elapsed_ms'))} ms"
+                f"elapsed={_fmt_ms(cell.get('elapsed_ms'))} ms"
             )
+            if not cell.get("compiled") or cell.get("status") == "error":
+                cell_diags = cell.get("diagnostics") or []
+                if cell_diags:
+                    first = cell_diags[0]
+                    full_msg = " ".join(str(first.get("message", "")).strip().splitlines())
+                    if "undefined reference to" in full_msg and "`main'" in full_msg:
+                        lines.append(
+                            f"      {first.get('code', 'error')}: linker error — undefined reference to 'main'"
+                        )
+                        lines.append(
+                            "      Hint: compiler matrix links an executable; provide a C file that defines main()."
+                        )
+                    else:
+                        msg = full_msg if len(full_msg) <= 180 else full_msg[:177] + "..."
+                        lines.append(f"      {first.get('code', 'error')}: {msg}")
         baseline_deltas = data.get("baseline_deltas") or []
         if baseline_deltas:
             base_meta = data.get("baseline") or {}
             lines.extend(["", f"Baseline Deltas (vs {base_meta.get('requested')}):"])
             for entry in baseline_deltas:
-                tag = "REGRESSION" if entry.get("regressed") else "OK"
                 cs = entry.get("code_size") or {}
                 rvv = entry.get("rvv_density_pct") or {}
                 vs = entry.get("vset_count") or {}
                 ct = entry.get("compile_time_ms") or {}
+                no_metrics = cs.get("baseline") is None and cs.get("candidate") is None
+                if no_metrics:
+                    tag = "N/A"
+                elif entry.get("regressed"):
+                    tag = "REGRESSION"
+                else:
+                    tag = "OK"
                 lines.append(
                     f"  [{tag:<10}] {entry.get('candidate_id')} vs {entry.get('baseline_id')}: "
-                    f"text={_fmt_delta(cs)}B, rvv_density={_fmt_delta(rvv)}%, "
-                    f"vset*={_fmt_delta(vs)}, compile={_fmt_delta(ct)}ms"
+                    f"text={_fmt_delta_unit(cs, 'B')}, rvv_density={_fmt_delta_unit(rvv, '%')}, "
+                    f"vset*={_fmt_delta_unit(vs)}, compile={_fmt_delta_unit(ct, 'ms', decimals=2)}"
                 )
                 for reg in entry.get("regressions") or []:
                     lines.append(f"      - {reg['metric']}: {reg['reason']}")
@@ -609,32 +699,47 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
         f"Status: {envelope.get('status')}",
     ]
 
+    if envelope.get("status") == "error":
+        lines.extend(_format_diagnostics(envelope.get("diagnostics", [])))
+        return "\n".join(lines)
+
     if sub == "profile":
         dyn = data.get("dynamic") or {}
         static = data.get("static") or {}
         lines.extend(
             [
                 "",
-                "Dynamic:",
-                f"  Source: {_fmt(dyn.get('source'))}",
-                f"  Tool:   {_fmt(dyn.get('tool'))} ({_fmt(dyn.get('tool_version'))})",
-                f"  Metrics: {dyn.get('metrics')}",
+                f"Dynamic ({_source_gloss(dyn.get('source'))}):",
+                f"  Source:  {_fmt(dyn.get('source'))}",
+                f"  Tool:    {_fmt(dyn.get('tool'))} ({_fmt(dyn.get('tool_version'))})",
+                f"  Metrics: {_fmt_metrics(dyn.get('metrics'))}",
                 "",
-                "Static (separate):",
-                f"  Source: {_fmt(static.get('source'))}",
+                f"Static ({_source_gloss(static.get('source'))}):",
+                f"  Source:        {_fmt(static.get('source'))}",
                 f"  Decoded insns: {_fmt(static.get('total_decoded_instructions'))}",
             ]
         )
     elif sub == "step":
+        final_pc = data.get("final_pc")
+        halt_reason = data.get("halt_reason")
         lines.extend(
             [
                 "",
                 f"Entry PC:    0x{data.get('entry_point', 0):x}" if isinstance(data.get("entry_point"), int) else "Entry PC:    unknown",
-                f"Final PC:    0x{data.get('final_pc', 0):x}" if isinstance(data.get("final_pc"), int) else "Final PC:    unknown",
+                f"Final PC:    0x{final_pc:x}" if isinstance(final_pc, int) else "Final PC:    unknown",
                 f"Steps:       {_fmt(data.get('steps'))}",
-                f"Halt reason: {_fmt(data.get('halt_reason'))}",
+                f"Halt reason: {_fmt(halt_reason)}",
             ]
         )
+        if halt_reason == "illegal_instruction":
+            if final_pc == 0:
+                lines.append(
+                    "Note:        program returned from _start to ra=0x0 (normal end for bare sample without exit syscall)."
+                )
+            else:
+                lines.append(
+                    "Note:        encountered an instruction outside the minimal RV64I/M + common RV64C subset (e.g. RVV, FP, atomics, or syscall)."
+                )
         hist = data.get("histogram") or {}
         if hist:
             lines.append("Histogram:   " + ", ".join(f"{k}:{v}" for k, v in hist.items()))
@@ -654,8 +759,10 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
             [
                 "",
                 "Static vs. Dynamic Comparison:",
-                f"  Static ({static.get('source')}):  decoded={_fmt(static.get('total_decoded_instructions'))}",
-                f"  Dynamic ({dyn.get('source')}): metrics={dyn.get('metrics')}",
+                f"  Static ({static.get('source')} — {_source_gloss(static.get('source'))}):",
+                f"    decoded={_fmt(static.get('total_decoded_instructions'))}",
+                f"  Dynamic ({dyn.get('source')} — {_source_gloss(dyn.get('source'))}):",
+                f"    metrics={_fmt_metrics(dyn.get('metrics'))}",
             ]
         )
         if comp.get("dynamic_to_static_ratio") is not None:

@@ -189,7 +189,17 @@ def profile_binary(
 
     diagnostics: list[Diagnostic] = []
     if not res.ok:
-        detail = res.error or res.stderr.strip() or f"exit code {res.returncode}"
+        if res.error:
+            detail = res.error
+        elif backend_name == "qemu-riscv64" and (
+            "IN:" in res.stderr or _QEMU_ASM_RE.search(res.stderr)
+        ):
+            detail = f"exit code {res.returncode} (raw QEMU disassembly trace omitted; see dynamic metrics)"
+        else:
+            raw_err = " ".join(res.stderr.strip().splitlines())
+            if len(raw_err) > 240:
+                raw_err = raw_err[:237] + "..."
+            detail = raw_err or f"exit code {res.returncode}"
         diagnostics.append(
             Diagnostic(
                 level="warning",

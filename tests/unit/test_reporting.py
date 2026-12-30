@@ -100,7 +100,7 @@ def test_format_text_inspect_shows_not_checked_dwarf_producer() -> None:
     env = inspect_elf(FIXTURES / "rv64gc.elf")
     out = format_text(env)
     assert "DWARF Producer (DW_AT_producer):" in out
-    assert "Status: not_checked (producer_flags: null)" in out
+    assert "Status: not_checked — no DWARF debug info found" in out
     assert "Build ID: ea2f4eb9ecf4d4582909daa01fd534308681faa4" in out
 
 
