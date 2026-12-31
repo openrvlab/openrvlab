@@ -23,6 +23,7 @@ from openrv.compiler.runner import build_source, run_matrix
 from openrv.runtime.diff import diff_static_dynamic
 from openrv.runtime.interpreter import step_elf
 from openrv.runtime.profiler import profile_binary
+from openrv.runtime.tui import run_interactive_step
 from openrv.core.doctor import run_doctor
 from openrv.core.models import (
     EXIT_ERROR,
@@ -31,6 +32,7 @@ from openrv.core.models import (
     STATUS_ERROR,
     STATUS_SUCCESS,
     STATUS_VALIDATION_FAILED,
+    Diagnostic,
     build_envelope,
 )
 from openrv.isa.analyzer import analyze_isa
@@ -504,6 +506,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit per-instruction trace lines (text or JSONL with --format jsonl).",
     )
     rt_step.add_argument(
+        "-i",
+        "--interactive",
+        "--tui",
+        dest="interactive",
+        action="store_true",
+        default=False,
+        help="[experimental] Launch the stdlib curses interactive step debugger TUI (requires a TTY).",
+    )
+    rt_step.add_argument(
         "--format",
         dest="output_format",
         choices=("text", "json", "jsonl", "summary"),
@@ -717,6 +728,34 @@ def main(argv: Sequence[str] | None = None) -> int:
                 timeout=args.timeout,
             )
         elif args.runtime_command == "step":
+            if args.interactive:
+                if args.output_format == "json":
+                    err_env = build_envelope(
+                        command="runtime",
+                        input_path=args.file,
+                        status=STATUS_ERROR,
+                        data={"subcommand": "step", "experimental": True, "interactive": True},
+                        diagnostics=[
+                            Diagnostic(
+                                level="error",
+                                code="invalid_cli_flags",
+                                message="--interactive/--tui cannot be combined with --format json.",
+                                hint="Remove --format json to launch the TUI, or omit --interactive for JSON output.",
+                            )
+                        ],
+                    )
+                    sys.stderr.write(format_text(err_env) + "\n")
+                    return EXIT_ERROR
+                envelope = run_interactive_step(
+                    args.file,
+                    profile=args.profile,
+                    max_steps=args.max_steps,
+                    breakpoints=args.breakpoints,
+                )
+                if envelope.get("status") == STATUS_ERROR:
+                    sys.stderr.write(format_text(envelope) + "\n")
+                    return EXIT_ERROR
+                return EXIT_SUCCESS
             envelope = step_elf(
                 args.file,
                 max_steps=args.max_steps,
