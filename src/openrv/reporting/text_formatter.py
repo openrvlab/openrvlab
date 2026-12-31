@@ -622,12 +622,19 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
                     f"  Toolchain:   {build.get('compiler_name')} ({_fmt(build.get('compiler_version'))})",
                     f"  Profile:     {(build.get('profile') or {}).get('name')}",
                     f"  Flags:       {' '.join(build.get('derived_flags') or [])}",
-                    f"  Compiled:    {build.get('compiled')} (rc={_fmt(build.get('returncode'))}, {_fmt_ms(build.get('elapsed_ms'))} ms)",
                 ]
+            )
+            cmd_line = build.get("command_line") or data.get("command_line")
+            if cmd_line:
+                lines.append(f"  Command:     {cmd_line}")
+            lines.append(
+                f"  Compiled:    {build.get('compiled')} (rc={_fmt(build.get('returncode'))}, {_fmt_ms(build.get('elapsed_ms'))} ms)"
             )
         post = data.get("post_build") or {}
         if post:
             lines.append(f"  Validate:    {_fmt(post.get('validate_result'))} (strict)")
+        elif build and build.get("validate_enabled") is False:
+            lines.append("  Validate:    skipped (--no-validate)")
     elif sub == "matrix":
         src = (envelope.get("input") or {}).get("path")
         lines.insert(1, f"Source: {src}")

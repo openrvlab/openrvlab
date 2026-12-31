@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "esp32-c6",
+  "description": "Provisional Espressif ESP32-C6 (RV32IMAC, ilp32) microcontroller target profile.",
+  "expectations": {
+    "elf_class": "ELF32",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "ilp32",
+    "required_base_isa": "rv32i",
+    "required_extensions": ["i", "m", "a", "c"],
+    "disallowed_extensions": ["f", "d", "v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional microcontroller profile for Espressif ESP32-C6 (RV32IMAC, ilp32; no F/D/V hardware). Hardware validation is pending. Passing this profile confirms only static ELF metadata expectations and does not guarantee execution or flash layout compatibility on a physical ESP32-C6."
+}

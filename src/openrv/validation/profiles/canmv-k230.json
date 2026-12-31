@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "canmv-k230",
+  "description": "Provisional Canaan CanMV K230 (Kendryte K230 / C908, RV64GC + ratified RVV 1.0 VLEN=128, lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "v", "zicsr", "zifencei"],
+    "disallowed_extensions": [],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional target profile for Canaan CanMV K230 (Kendryte K230 / XuanTie C908 with ratified RVV 1.0, VLEN=128). Physical OpenRV Lab board validation is pending; confirm actual silicon extensions via /proc/cpuinfo. Passing this profile does not guarantee execution on a physical CPU."
+}

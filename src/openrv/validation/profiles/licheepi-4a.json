@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "licheepi-4a",
+  "description": "Provisional Sipeed LicheePi 4A (T-Head TH1520 / C910, RV64GC, draft XTheadVector 0.7.1, lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "zicsr", "zifencei"],
+    "disallowed_extensions": ["v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional target profile for Sipeed LicheePi 4A (T-Head TH1520 / XuanTie C910). Disallows ratified RVV 1.0 ('v') because C910 implements draft XTheadVector 0.7.1, which is binary-incompatible with ratified RVV 1.0. Physical OpenRV Lab board validation is pending; confirm actual silicon extensions via /proc/cpuinfo. Passing this profile does not guarantee execution on a physical CPU."
+}

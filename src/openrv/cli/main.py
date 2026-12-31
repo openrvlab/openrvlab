@@ -12,6 +12,12 @@ from openrv import __version__
 from openrv.bench.runner import run_bench
 from openrv.binary.inspector import inspect_elf
 from openrv.compare.engine import compare_reports
+from openrv.compiler.builder import (
+    ALLOWED_BUILD_OPT_LEVELS,
+    ALLOWED_TOOLCHAINS,
+    build_with_profile,
+    run_interactive_build,
+)
 from openrv.compiler.detect import detect_toolchains
 from openrv.compiler.runner import build_source, run_matrix
 from openrv.runtime.diff import diff_static_dynamic
@@ -185,6 +191,87 @@ def build_parser() -> argparse.ArgumentParser:
         help="Per-run timeout in seconds (default: 30.0).",
     )
     bench_p.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format (default: text).",
+    )
+
+    # build (student-friendly top-level profile-driven compiler wrapper)
+    build_p = subparsers.add_parser(
+        "build",
+        help="Compile a source file for a target profile, print the exact command, and run strict validation.",
+        description=(
+            "Derive -march/-mabi flags from a target board profile, display the exact "
+            "compiler command line, compile via shell=False, and run `rvkit validate --strict` "
+            "by default. Pass -i/--interactive for the stdlib curses wizard."
+        ),
+    )
+    build_p.add_argument(
+        "source",
+        nargs="?",
+        help="Path to the C/C++/asm source file to compile (prompted in --interactive mode).",
+    )
+    build_p.add_argument(
+        "--profile",
+        required=False,
+        default=None,
+        help=f"Target profile name ({builtins}) or custom JSON path (required unless --interactive).",
+    )
+    build_p.add_argument(
+        "-o",
+        "--output",
+        dest="output_path",
+        default=None,
+        help="Optional output ELF path (defaults to a temporary file).",
+    )
+    build_p.add_argument(
+        "--toolchain",
+        choices=ALLOWED_TOOLCHAINS,
+        default="gcc",
+        help="Compiler toolchain to invoke (default: gcc).",
+    )
+    build_p.add_argument(
+        "-O",
+        "--opt-level",
+        dest="opt_level",
+        choices=ALLOWED_BUILD_OPT_LEVELS,
+        default="O2",
+        help="Optimization level (default: O2).",
+    )
+    build_p.add_argument(
+        "--debug",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Include DWARF debug symbols (-g) (default: --no-debug).",
+    )
+    build_p.add_argument(
+        "--static",
+        action="store_true",
+        default=False,
+        help="Pass -static to the compiler/linker.",
+    )
+    build_p.add_argument(
+        "--validate",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Run strict profile validation on the output ELF (default: --validate).",
+    )
+    build_p.add_argument(
+        "-i",
+        "--interactive",
+        action="store_true",
+        default=False,
+        help="Launch the stdlib curses interactive build wizard (requires a TTY).",
+    )
+    build_p.add_argument(
+        "--timeout",
+        type=float,
+        default=60.0,
+        help="Compilation and validation timeout in seconds (default: 60.0).",
+    )
+    build_p.add_argument(
         "--format",
         dest="output_format",
         choices=("text", "json"),
@@ -541,6 +628,44 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_args=passthrough_args,
             timeout=args.timeout,
         )
+    elif args.command == "build":
+        if args.interactive:
+            interactive_env = run_interactive_build(
+                initial_source=args.source or "",
+                initial_profile=args.profile,
+                initial_output=args.output_path or "",
+                initial_toolchain=args.toolchain,
+                initial_opt_level=args.opt_level,
+                initial_debug=args.debug,
+                initial_static=args.static,
+                initial_validate=args.validate,
+                search_path=search_path,
+                timeout=args.timeout,
+            )
+            if interactive_env is None:
+                sys.stderr.write("Build cancelled.\n")
+                return EXIT_SUCCESS
+            envelope = interactive_env
+        else:
+            if not args.source or not args.profile:
+                try:
+                    parser.error(
+                        "the following arguments are required for 'build' unless --interactive is set: source, --profile"
+                    )
+                except SystemExit as exc:
+                    return exc.code if isinstance(exc.code, int) else EXIT_ERROR
+            envelope = build_with_profile(
+                args.source,
+                args.profile,
+                output_path=args.output_path,
+                toolchain=args.toolchain,
+                opt_level=args.opt_level,
+                debug=args.debug,
+                static=args.static,
+                validate=args.validate,
+                search_path=search_path,
+                timeout=args.timeout,
+            )
     elif args.command == "compiler":
         if args.compiler_command == "detect":
             envelope = detect_toolchains(search_path=search_path)
