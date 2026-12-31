@@ -14,9 +14,29 @@ from pathlib import Path
 from typing import Any
 
 from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, Diagnostic, build_envelope
+from openrv.validation.loader import load_profile, validate_profile_schema
 
 _MASK64 = (1 << 64) - 1
 _MASK32 = (1 << 32) - 1
+
+_RV64M_OP_MNEMONICS: dict[int, str] = {
+    0: "mul",
+    1: "mulh",
+    2: "mulhsu",
+    3: "mulhu",
+    4: "div",
+    5: "divu",
+    6: "rem",
+    7: "remu",
+}
+
+_RV64M_OP32_MNEMONICS: dict[int, str] = {
+    0: "mulw",
+    4: "divw",
+    5: "divuw",
+    6: "remw",
+    7: "remuw",
+}
 
 _ABI_REG_MAP: dict[str, int] = {
     "zero": 0,
@@ -139,10 +159,99 @@ def _mulh_uu(a: int, b: int) -> int:
     return _u64((_u64(a) * _u64(b)) >> 64)
 
 
+def _compressed_mnemonic(hw: int) -> str:
+    """Decode the mnemonic of a 16-bit RV64C instruction without mutating state."""
+    op = hw & 0x3
+    funct3 = (hw >> 13) & 0x7
+    rd = (hw >> 7) & 0x1F
+    rs2 = (hw >> 2) & 0x1F
+
+    if op == 0:
+        if funct3 == 0:
+            return "c.addi4spn"
+        if funct3 == 3:
+            return "c.ld"
+        if funct3 == 7:
+            return "c.sd"
+    elif op == 1:
+        if funct3 == 0:
+            return "c.nop" if rd == 0 else "c.addi"
+        if funct3 == 2:
+            return "c.li"
+        if funct3 == 3 and rd not in (0, 2):
+            return "c.lui"
+        if funct3 == 5:
+            return "c.j"
+        if funct3 == 6:
+            return "c.beqz"
+        if funct3 == 7:
+            return "c.bnez"
+    elif op == 2:
+        if funct3 == 3 and rd != 0:
+            return "c.ldsp"
+        if funct3 == 4:
+            bit12 = (hw >> 12) & 1
+            if bit12 == 0:
+                if rs2 == 0 and rd != 0:
+                    return "c.jr"
+                if rs2 != 0:
+                    return "c.mv"
+            else:
+                if rd == 0 and rs2 == 0:
+                    return "c.ebreak"
+                if rd != 0 and rs2 == 0:
+                    return "c.jalr"
+                if rs2 != 0:
+                    return "c.add"
+        if funct3 == 7:
+            return "c.sdsp"
+    return "compressed"
+
+
+def _rvv_trap_mnemonic(insn: int, opcode: int, funct3: int) -> str:
+    """Best-effort RVV mnemonic label for educational trap diagnostics."""
+    if opcode == 0x57 and funct3 == 7:
+        if ((insn >> 31) & 1) == 0:
+            return "vsetvli"
+        if ((insn >> 30) & 0x3) == 0x3:
+            return "vsetivli"
+        if ((insn >> 25) & 0x7F) == 0x40:
+            return "vsetvl"
+    if opcode in (0x07, 0x27) and funct3 in (0, 5, 6, 7):
+        mop = (insn >> 26) & 0x3
+        umop = (insn >> 20) & 0x1F
+        if mop == 0 and umop == 0:
+            width = {0: 8, 5: 16, 6: 32, 7: 64}[funct3]
+            prefix = "vle" if opcode == 0x07 else "vse"
+            return f"{prefix}{width}.v"
+    return "rvv_unsupported"
+
+
+def _profile_trap_hint(ext: str, profile_name: str) -> str:
+    """Return an educational hint for a simulated profile extension trap."""
+    if ext == "V":
+        return (
+            f"This is a simulated trap on '{profile_name}'. Recompile without RVV "
+            "(e.g. -march=rv64gc) or step with a profile that permits 'V' "
+            "(e.g. 'banana-pi-f3' or 'rv64gcv')."
+        )
+    return (
+        f"This is a simulated trap on '{profile_name}'. Recompile without extension "
+        f"'{ext}' or step with a profile that permits it."
+    )
+
+
 class RV64IMInterpreter:
     """Minimal self-contained RV64I/RV64IM step interpreter."""
 
-    def __init__(self, *, pc: int = 0, sp: int = 0) -> None:
+    def __init__(
+        self,
+        *,
+        pc: int = 0,
+        sp: int = 0,
+        profile: dict[str, Any] | str | None = None,
+        profile_source: str | None = None,
+    ) -> None:
         self.regs: list[int] = [0] * 32
         self.regs[2] = _u64(sp)
         self.pc: int = _u64(pc)
@@ -151,6 +260,75 @@ class RV64IMInterpreter:
         self.halt_reason: str | None = None
         self.steps: int = 0
         self.histogram: Counter[str] = Counter()
+
+        self.profile: dict[str, Any] | None = None
+        self.profile_name: str | None = None
+        self.profile_source: str | None = None
+        self._required_extensions: set[str] = set()
+        self._disallowed_extensions: set[str] = set()
+        self.profile_trap: dict[str, Any] | None = None
+
+        if profile is not None:
+            if isinstance(profile, str):
+                loaded, src, err = load_profile(profile)
+                if err is not None or loaded is None:
+                    raise ValueError(err.message if err is not None else f"Failed to load profile: {profile!r}")
+                prof_dict, prof_src = loaded, profile_source or src
+            elif isinstance(profile, dict):
+                prof_src = profile_source or "inline"
+                err = validate_profile_schema(profile, prof_src)
+                if err is not None:
+                    raise ValueError(err.message)
+                prof_dict = profile
+            else:
+                raise TypeError("profile must be a profile name/path string, a profile dict, or None.")
+
+            expectations = prof_dict.get("expectations") or {}
+            self.profile = prof_dict
+            self.profile_name = str(prof_dict["name"])
+            self.profile_source = prof_src
+            self._required_extensions = {
+                ext.strip().lower() for ext in (expectations.get("required_extensions") or [])
+            }
+            self._disallowed_extensions = {
+                ext.strip().lower() for ext in (expectations.get("disallowed_extensions") or [])
+            }
+
+    def _trap_disallowed_extension(
+        self,
+        *,
+        ext: str,
+        mnemonic: str,
+        pc: int,
+        insn_hex: str,
+    ) -> dict[str, Any]:
+        ext_upper = ext.upper()
+        message = (
+            f"SIGILL (simulated on {self.profile_name}): "
+            f"'{mnemonic}' requires extension '{ext_upper}', which this profile disallows."
+        )
+        trap = {
+            "code": "profile_extension_disallowed",
+            "extension": ext_upper,
+            "mnemonic": mnemonic,
+            "pc": pc,
+            "insn": insn_hex,
+            "profile": self.profile_name,
+            "message": message,
+        }
+        self.halted = True
+        self.halt_reason = "profile_extension_disallowed"
+        self.profile_trap = trap
+        return trap
+
+    def _profile_summary(self) -> dict[str, Any]:
+        return {
+            "name": self.profile_name,
+            "source": self.profile_source,
+            "required_extensions": sorted(self._required_extensions),
+            "disallowed_extensions": sorted(self._disallowed_extensions),
+            "trap": self.profile_trap,
+        }
 
     def load_bytes(self, addr: int, data: bytes) -> None:
         base = _u64(addr)
@@ -331,7 +509,18 @@ class RV64IMInterpreter:
         # 16-bit compressed RV64C instructions have lowest two bits != 0b11.
         if (first_hw & 0x3) != 0x3:
             next_pc = _u64(pc_before + 2)
-            mnemonic, next_pc = self._exec_compressed(first_hw, pc_before, next_pc)
+            insn_hex = f"0x{first_hw:04x}"
+            trap: dict[str, Any] | None = None
+            if "c" in self._disallowed_extensions and first_hw != 0x0000:
+                mnemonic = _compressed_mnemonic(first_hw)
+                trap = self._trap_disallowed_extension(
+                    ext="c",
+                    mnemonic=mnemonic,
+                    pc=pc_before,
+                    insn_hex=insn_hex,
+                )
+            else:
+                mnemonic, next_pc = self._exec_compressed(first_hw, pc_before, next_pc)
             reg_deltas: dict[str, dict[str, int]] = {}
             for idx in range(1, 32):
                 if self.regs[idx] != before_regs[idx]:
@@ -340,16 +529,22 @@ class RV64IMInterpreter:
                 self.pc = next_pc
             self.steps += 1
             self.histogram[mnemonic] += 1
-            return {
+            event: dict[str, Any] = {
                 "pc": pc_before,
                 "next_pc": self.pc,
-                "insn": f"0x{first_hw:04x}",
+                "insn": insn_hex,
                 "mnemonic": mnemonic,
                 "reg_deltas": reg_deltas,
                 "halted": self.halted,
             }
+            if self.profile_name is not None:
+                event["profile"] = self.profile_name
+                if trap is not None:
+                    event["profile_trap"] = trap
+            return event
 
         insn = self.read_u(pc_before, 4)
+        insn_hex = f"0x{insn:08x}"
         opcode = insn & 0x7F
         rd = (insn >> 7) & 0x1F
         funct3 = (insn >> 12) & 0x7
@@ -359,6 +554,7 @@ class RV64IMInterpreter:
 
         next_pc = _u64(pc_before + 4)
         mnemonic = "illegal"
+        trap = None
 
         if opcode == 0x37:  # LUI
             mnemonic = "lui"
@@ -492,29 +688,29 @@ class RV64IMInterpreter:
             v1, v2 = self.get_reg(rs1), self.get_reg(rs2)
             shamt = v2 & 0x3F
             if funct7 == 0x01:  # RV64M
-                if funct3 == 0:
-                    mnemonic = "mul"
+                mnemonic = _RV64M_OP_MNEMONICS[funct3]
+                if "m" in self._disallowed_extensions:
+                    trap = self._trap_disallowed_extension(
+                        ext="m",
+                        mnemonic=mnemonic,
+                        pc=pc_before,
+                        insn_hex=insn_hex,
+                    )
+                elif funct3 == 0:
                     self.set_reg(rd, _s64(v1) * _s64(v2))
                 elif funct3 == 1:
-                    mnemonic = "mulh"
                     self.set_reg(rd, _mulh_ss(v1, v2))
                 elif funct3 == 2:
-                    mnemonic = "mulhsu"
                     self.set_reg(rd, _mulh_su(v1, v2))
                 elif funct3 == 3:
-                    mnemonic = "mulhu"
                     self.set_reg(rd, _mulh_uu(v1, v2))
                 elif funct3 == 4:
-                    mnemonic = "div"
                     self.set_reg(rd, _c_div_s(_s64(v1), _s64(v2), 64))
                 elif funct3 == 5:
-                    mnemonic = "divu"
                     self.set_reg(rd, _MASK64 if v2 == 0 else v1 // v2)
                 elif funct3 == 6:
-                    mnemonic = "rem"
                     self.set_reg(rd, _c_rem_s(_s64(v1), _s64(v2), 64))
                 elif funct3 == 7:
-                    mnemonic = "remu"
                     self.set_reg(rd, v1 if v2 == 0 else v1 % v2)
             elif funct3 == 0 and funct7 == 0:
                 mnemonic = "add"
@@ -552,23 +748,29 @@ class RV64IMInterpreter:
             v1, v2 = self.get_reg(rs1), self.get_reg(rs2)
             shamt = v2 & 0x1F
             if funct7 == 0x01:
-                if funct3 == 0:
-                    mnemonic = "mulw"
-                    self.set_reg(rd, _s32(_s32(v1) * _s32(v2)))
-                elif funct3 == 4:
-                    mnemonic = "divw"
-                    self.set_reg(rd, _s32(_c_div_s(_s32(v1), _s32(v2), 32)))
-                elif funct3 == 5:
-                    mnemonic = "divuw"
-                    u2 = _u32(v2)
-                    self.set_reg(rd, _s32(_MASK32 if u2 == 0 else _u32(v1) // u2))
-                elif funct3 == 6:
-                    mnemonic = "remw"
-                    self.set_reg(rd, _s32(_c_rem_s(_s32(v1), _s32(v2), 32)))
-                elif funct3 == 7:
-                    mnemonic = "remuw"
-                    u1, u2 = _u32(v1), _u32(v2)
-                    self.set_reg(rd, _s32(u1 if u2 == 0 else u1 % u2))
+                if funct3 not in _RV64M_OP32_MNEMONICS:
+                    self.halted, self.halt_reason = True, "illegal_instruction"
+                else:
+                    mnemonic = _RV64M_OP32_MNEMONICS[funct3]
+                    if "m" in self._disallowed_extensions:
+                        trap = self._trap_disallowed_extension(
+                            ext="m",
+                            mnemonic=mnemonic,
+                            pc=pc_before,
+                            insn_hex=insn_hex,
+                        )
+                    elif funct3 == 0:
+                        self.set_reg(rd, _s32(_s32(v1) * _s32(v2)))
+                    elif funct3 == 4:
+                        self.set_reg(rd, _s32(_c_div_s(_s32(v1), _s32(v2), 32)))
+                    elif funct3 == 5:
+                        u2 = _u32(v2)
+                        self.set_reg(rd, _s32(_MASK32 if u2 == 0 else _u32(v1) // u2))
+                    elif funct3 == 6:
+                        self.set_reg(rd, _s32(_c_rem_s(_s32(v1), _s32(v2), 32)))
+                    elif funct3 == 7:
+                        u1, u2 = _u32(v1), _u32(v2)
+                        self.set_reg(rd, _s32(u1 if u2 == 0 else u1 % u2))
             elif funct3 == 0 and funct7 == 0:
                 mnemonic = "addw"
                 self.set_reg(rd, _s32(v1 + v2))
@@ -596,12 +798,19 @@ class RV64IMInterpreter:
                 self.halted, self.halt_reason = True, "ebreak"
             else:
                 self.halted, self.halt_reason = True, "illegal_instruction"
-        elif opcode == 0x57:  # RVV OP-V (vsetvli/vsetivli/vsetvl/ALU/masking)
-            mnemonic = "rvv_unsupported"
-            self.halted, self.halt_reason = True, "unsupported_rvv_instruction"
-        elif opcode in (0x07, 0x27) and funct3 in (0, 5, 6, 7):  # RVV vector load/store widths
-            mnemonic = "rvv_unsupported"
-            self.halted, self.halt_reason = True, "unsupported_rvv_instruction"
+        elif opcode == 0x57 or (opcode in (0x07, 0x27) and funct3 in (0, 5, 6, 7)):
+            # RVV OP-V (vsetvli/vsetivli/vsetvl/ALU/masking) or vector load/store widths
+            if "v" in self._disallowed_extensions:
+                mnemonic = _rvv_trap_mnemonic(insn, opcode, funct3)
+                trap = self._trap_disallowed_extension(
+                    ext="v",
+                    mnemonic=mnemonic,
+                    pc=pc_before,
+                    insn_hex=insn_hex,
+                )
+            else:
+                mnemonic = "rvv_unsupported"
+                self.halted, self.halt_reason = True, "unsupported_rvv_instruction"
         else:
             self.halted, self.halt_reason = True, "illegal_instruction"
 
@@ -615,14 +824,19 @@ class RV64IMInterpreter:
         self.steps += 1
         self.histogram[mnemonic] += 1
 
-        return {
+        event = {
             "pc": pc_before,
             "next_pc": self.pc,
-            "insn": f"0x{insn:08x}",
+            "insn": insn_hex,
             "mnemonic": mnemonic,
             "reg_deltas": reg_deltas,
             "halted": self.halted,
         }
+        if self.profile_name is not None:
+            event["profile"] = self.profile_name
+            if trap is not None:
+                event["profile_trap"] = trap
+        return event
 
     def run(
         self,
@@ -670,7 +884,7 @@ class RV64IMInterpreter:
 
         if not self.halted and self.halt_reason is None and self.steps >= max_steps:
             self.halt_reason = "step_limit_reached"
-        return {
+        summary: dict[str, Any] = {
             "steps": self.steps,
             "final_pc": self.pc,
             "halted": self.halted,
@@ -680,6 +894,9 @@ class RV64IMInterpreter:
             "watch_events": watch_events,
             "trace": trace,
         }
+        if self.profile_name is not None:
+            summary["profile"] = self._profile_summary()
+        return summary
 
 
 def step_elf(
@@ -689,6 +906,7 @@ def step_elf(
     sp_init: int = 0x7FFF0000,
     breakpoints: list[str] | None = None,
     watchpoints: list[str] | None = None,
+    profile: str | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
     path_str = str(elf_path)
@@ -705,6 +923,51 @@ def step_elf(
             data={"subcommand": "step", "experimental": True},
             diagnostics=[Diagnostic(level="error", code="invalid_debug_spec", message=str(exc))],
         )
+
+    loaded_profile: dict[str, Any] | None = None
+    profile_source: str | None = None
+    if profile is not None:
+        if isinstance(profile, str):
+            loaded_profile, profile_source, profile_err = load_profile(profile)
+            if profile_err is not None or loaded_profile is None:
+                err_diag = profile_err or Diagnostic(
+                    level="error",
+                    code="invalid_profile",
+                    message=f"Failed to load target profile '{profile}'.",
+                )
+                return build_envelope(
+                    command="runtime",
+                    input_path=path_str,
+                    status=STATUS_ERROR,
+                    data={"subcommand": "step", "experimental": True},
+                    diagnostics=[err_diag],
+                )
+        elif isinstance(profile, dict):
+            profile_err = validate_profile_schema(profile, "inline")
+            if profile_err is not None:
+                return build_envelope(
+                    command="runtime",
+                    input_path=path_str,
+                    status=STATUS_ERROR,
+                    data={"subcommand": "step", "experimental": True},
+                    diagnostics=[profile_err],
+                )
+            loaded_profile = profile
+            profile_source = "inline"
+        else:
+            return build_envelope(
+                command="runtime",
+                input_path=path_str,
+                status=STATUS_ERROR,
+                data={"subcommand": "step", "experimental": True},
+                diagnostics=[
+                    Diagnostic(
+                        level="error",
+                        code="invalid_profile",
+                        message="Target profile must be a built-in name, file path, or profile dict.",
+                    )
+                ],
+            )
 
     if not path.is_file():
         return build_envelope(
@@ -763,7 +1026,12 @@ def step_elf(
     e_phoff = struct.unpack_from("<Q", raw, 32)[0]
     e_phentsize, e_phnum = struct.unpack_from("<HH", raw, 54)
 
-    interp = RV64IMInterpreter(pc=e_entry, sp=sp_init)
+    interp = RV64IMInterpreter(
+        pc=e_entry,
+        sp=sp_init,
+        profile=loaded_profile,
+        profile_source=profile_source,
+    )
     loaded_segments = 0
     for idx in range(e_phnum):
         off = e_phoff + idx * e_phentsize
@@ -776,7 +1044,22 @@ def step_elf(
 
     result = interp.run(max_steps=max_steps, breakpoints=bp_set, watchpoints=watch_specs)
     diagnostics: list[Diagnostic] = []
-    if result.get("halt_reason") == "unsupported_rvv_instruction":
+    if result.get("halt_reason") == "profile_extension_disallowed":
+        trap = (result.get("profile") or {}).get("trap") or {}
+        ext = str(trap.get("extension") or "?")
+        prof_name = str(trap.get("profile") or interp.profile_name or "unknown")
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="profile_extension_disallowed",
+                message=str(
+                    trap.get("message")
+                    or f"SIGILL (simulated on {prof_name}): instruction requires disallowed extension '{ext}'."
+                ),
+                hint=_profile_trap_hint(ext, prof_name),
+            )
+        )
+    elif result.get("halt_reason") == "unsupported_rvv_instruction":
         diagnostics.append(
             Diagnostic(
                 level="warning",
@@ -787,6 +1070,13 @@ def step_elf(
                 ),
                 hint="Inspect RVV instructions statically with `rvkit isa` or execute via QEMU/native hardware.",
             )
+        )
+    caveats = [
+        "Experimental RV64I/RV64IM + common RV64C subset interpreter only (no RV64A/F/D/V or Linux syscalls)."
+    ]
+    if loaded_profile is not None:
+        caveats.append(
+            "Profile-aware extension gating is a simulated educational check (no cycle counts, no Linux syscall emulation, not silicon execution)."
         )
     return build_envelope(
         command="runtime",
@@ -799,9 +1089,7 @@ def step_elf(
             "loaded_segments": loaded_segments,
             "breakpoints": [f"0x{addr:x}" for addr in sorted(bp_set)],
             **result,
-            "caveats": [
-                "Experimental RV64I/RV64IM + common RV64C subset interpreter only (no RV64A/F/D/V or Linux syscalls)."
-            ],
+            "caveats": caveats,
         },
         diagnostics=diagnostics,
     )

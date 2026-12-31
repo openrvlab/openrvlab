@@ -384,6 +384,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum instructions to execute (default: 100).",
     )
     rt_step.add_argument(
+        "--profile",
+        default=None,
+        help=(
+            f"Optional target profile ({builtins}) or custom JSON path for simulated "
+            "extension gating (halts with simulated SIGILL when a disallowed extension executes)."
+        ),
+    )
+    rt_step.add_argument(
         "--break",
         dest="breakpoints",
         action="append",
@@ -405,7 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     rt_step.add_argument(
         "--format",
         dest="output_format",
-        choices=("text", "json", "jsonl"),
+        choices=("text", "json", "jsonl", "summary"),
         default="text",
         help="Output format (default: text).",
     )
@@ -581,6 +589,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 max_steps=args.max_steps,
                 breakpoints=args.breakpoints,
                 watchpoints=args.watchpoints,
+                profile=args.profile,
             )
             if args.output_format == "jsonl":
                 import json as _json
