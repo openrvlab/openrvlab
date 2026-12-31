@@ -69,12 +69,13 @@ def test_compiler_flags_rejects_injection_tokens() -> None:
     with pytest.raises(ValueError, match="Invalid 'required_extensions'"):
         derive_compiler_flags(bad_ext, toolchain="gcc")
 
-    # build_source converts ValueError to STATUS_ERROR envelope.
+    # build_source rejects invalid flags before probing PATH for the compiler.
     env = build_source(
         FIXTURES / "sample.c",
         toolchain="gcc",
         profile_ref="rv64gc",
         opt_level="-Wl,--version",
+        search_path="",
     )
     assert env["status"] == STATUS_ERROR
     assert env["diagnostics"][0]["code"] == "invalid_compiler_flags"

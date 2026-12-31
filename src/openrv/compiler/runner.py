@@ -146,6 +146,27 @@ def build_source(
             diagnostics=[profile_err] if profile_err is not None else [],
         )
 
+    try:
+        flags = derive_compiler_flags(profile, toolchain=toolchain, opt_level=opt_level, debug=debug)
+    except ValueError as exc:
+        return build_envelope(
+            command="compiler",
+            input_path=source_str,
+            status=STATUS_ERROR,
+            data={
+                "subcommand": "build",
+                "toolchain": toolchain,
+                "profile": {"name": profile["name"], "source": profile_source},
+            },
+            diagnostics=[
+                Diagnostic(
+                    level="error",
+                    code="invalid_compiler_flags",
+                    message=str(exc),
+                )
+            ],
+        )
+
     elf_class = (profile.get("expectations") or {}).get("elf_class")
     compiler_path, requested_name = _resolve_compiler(
         toolchain, elf_class=elf_class, search_path=search_path
@@ -171,26 +192,6 @@ def build_source(
         )
 
     toolchain_version = probe_tool_version(compiler_path, timeout=5.0)
-    try:
-        flags = derive_compiler_flags(profile, toolchain=toolchain, opt_level=opt_level, debug=debug)
-    except ValueError as exc:
-        return build_envelope(
-            command="compiler",
-            input_path=source_str,
-            status=STATUS_ERROR,
-            data={
-                "subcommand": "build",
-                "toolchain": toolchain,
-                "profile": {"name": profile["name"], "source": profile_source},
-            },
-            diagnostics=[
-                Diagnostic(
-                    level="error",
-                    code="invalid_compiler_flags",
-                    message=str(exc),
-                )
-            ],
-        )
 
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     if output_path is None:
