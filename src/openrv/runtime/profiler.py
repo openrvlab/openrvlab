@@ -5,6 +5,7 @@ from __future__ import annotations
 import platform
 import re
 import shutil
+import tempfile
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -24,6 +25,16 @@ _QEMU_ASM_RE = re.compile(r"^\s*0x[0-9a-fA-F]+:\s+")
 _QEMU_TB_RE = re.compile(r"^IN:\s+")
 
 
+def _base_perf_event_name(event_name: str) -> str:
+    """Normalize a perf event name (strip PMU wrapper and :u/:k modifiers)."""
+    token = event_name.strip().lower()
+    if "/" in token:
+        parts = [p for p in token.split("/") if p]
+        if parts:
+            token = parts[-1]
+    return token.split(":", 1)[0]
+
+
 def parse_perf_stat_output(text: str) -> dict[str, int | str | None]:
     """Parse ``perf stat`` CSV (``-x ,``) or human-readable output conservatively."""
     cycles: int | str | None = None
@@ -33,7 +44,7 @@ def parse_perf_stat_output(text: str) -> dict[str, int | str | None]:
         line = raw_line.strip()
         if not line or line.startswith("#") or line.startswith("Performance counter"):
             continue
-        if "," in line and not line.startswith("<") and line.count(",") >= 2:
+        if "," in line and line.count(",") >= 2:
             parts = [p.strip() for p in line.split(",")]
             val_str, event_name = parts[0], parts[2].lower() if len(parts) > 2 else ""
         else:
@@ -52,9 +63,10 @@ def parse_perf_stat_output(text: str) -> dict[str, int | str | None]:
                 continue
             val = int(digits)
 
-        if "cycles" in event_name and cycles is None:
+        base_event = _base_perf_event_name(event_name)
+        if base_event == "cycles" and cycles is None:
             cycles = val
-        elif "instructions" in event_name and instructions is None:
+        elif base_event == "instructions" and instructions is None:
             instructions = val
 
     return {"cycles": cycles, "instructions": instructions}
@@ -91,14 +103,14 @@ def _select_backend(
             return "qemu-riscv64", qemu_path, "dynamic_emulated"
         return "qemu-riscv64", None, None
 
-    # Auto: prefer native `perf` on riscv64 Linux, else fall back to QEMU.
+    # Auto: prefer native `perf` on riscv Linux, else require QEMU (never mislabel host perf as dynamic_native).
     if platform.machine().lower() in ("riscv64", "riscv32") and perf_path:
         return "perf", perf_path, "dynamic_native"
     if qemu_path:
         return "qemu-riscv64", qemu_path, "dynamic_emulated"
-    if perf_path:
-        return "perf", perf_path, "dynamic_native"
-    return "perf/qemu-riscv64", None, None
+    if platform.machine().lower() in ("riscv64", "riscv32"):
+        return "perf/qemu-riscv64", None, None
+    return "qemu-riscv64", None, None
 
 
 def profile_binary(
@@ -168,6 +180,8 @@ def profile_binary(
         )
 
     tool_version = probe_tool_version(backend_path, timeout=5.0)
+    resolved_bin = str(bin_path.resolve())
+    trace_text = ""
     if backend_name == "perf":
         argv = [
             backend_path,
@@ -177,17 +191,33 @@ def profile_binary(
             "-e",
             "cycles,instructions",
             "--",
-            str(bin_path),
+            resolved_bin,
             *extra_args,
         ]
+        start_ns = time.perf_counter_ns()
+        res = run_tool(argv, timeout=timeout)
+        elapsed_ms = round((time.perf_counter_ns() - start_ns) / 1_000_000.0, 4)
     else:
-        argv = [backend_path, "-d", "in_asm", str(bin_path), *extra_args]
-
-    start_ns = time.perf_counter_ns()
-    res = run_tool(argv, timeout=timeout)
-    elapsed_ms = round((time.perf_counter_ns() - start_ns) / 1_000_000.0, 4)
+        with tempfile.TemporaryDirectory(prefix="rvkit-qemu-trace-") as trace_dir:
+            trace_path = Path(trace_dir) / "qemu.log"
+            argv = [
+                backend_path,
+                "-D",
+                str(trace_path),
+                "-d",
+                "in_asm",
+                "--",
+                resolved_bin,
+                *extra_args,
+            ]
+            start_ns = time.perf_counter_ns()
+            res = run_tool(argv, timeout=timeout)
+            elapsed_ms = round((time.perf_counter_ns() - start_ns) / 1_000_000.0, 4)
+            if trace_path.is_file():
+                trace_text = trace_path.read_text(encoding="utf-8", errors="replace")
 
     diagnostics: list[Diagnostic] = []
+    fatal_error = bool(res.timed_out or res.error is not None)
     if not res.ok:
         if res.error:
             detail = res.error
@@ -202,9 +232,9 @@ def profile_binary(
             detail = raw_err or f"exit code {res.returncode}"
         diagnostics.append(
             Diagnostic(
-                level="warning",
-                code="profiler_nonzero_exit",
-                message=f"'{backend_name}' returned non-zero status: {detail}",
+                level="error" if fatal_error else "warning",
+                code="profiler_timeout" if res.timed_out else ("profiler_error" if fatal_error else "profiler_nonzero_exit"),
+                message=f"'{backend_name}' {'failed' if fatal_error else 'returned non-zero status'}: {detail}",
             )
         )
 
@@ -212,7 +242,7 @@ def profile_binary(
         metrics = parse_perf_stat_output(res.stderr or res.stdout)
         caveat = "Dynamic hardware counters captured via perf stat; values vary with CPU scaling and system load."
     else:
-        metrics = parse_qemu_trace_summary(res.stderr)
+        metrics = parse_qemu_trace_summary(trace_text)
         caveat = (
             "QEMU `-d in_asm` reports translated-block counts, NOT physical silicon "
             "instruction retirement or cycle counts."
@@ -230,11 +260,11 @@ def profile_binary(
     return build_envelope(
         command="runtime",
         input_path=input_str,
-        status=STATUS_SUCCESS,
+        status=STATUS_ERROR if fatal_error else STATUS_SUCCESS,
         data={
             "subcommand": "profile",
             "experimental": True,
-            "status": "ok",
+            "status": "error" if fatal_error else "ok",
             "dynamic": {
                 "source": source_label,
                 "available": True,

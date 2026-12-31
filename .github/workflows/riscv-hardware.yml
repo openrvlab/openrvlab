@@ -58,11 +58,14 @@ jobs:
           BOARD_LABEL: ${{ matrix.label }}
         run: |
           if ! command -v gcc >/dev/null 2>&1 || ! command -v make >/dev/null 2>&1; then
-            (sudo apt-get update && sudo apt-get install -y gcc make) || true
+            if ! (sudo apt-get update && sudo apt-get install -y gcc make); then
+              echo "::warning::Could not install gcc/make on ${BOARD_LABEL}; native JIT smoke run may be skipped."
+            fi
           fi
           CC_BIN="$(command -v riscv64-linux-gnu-gcc || command -v gcc || true)"
           JIT_OUT="$(mktemp)"
           CODEGEN_OUT="$(mktemp)"
+          trap 'rm -f "${JIT_OUT}" "${CODEGEN_OUT}"' EXIT
           JIT_STATUS="skipped"
           CODEGEN_STATUS="skipped"
           if [ -n "${CC_BIN}" ] && command -v make >/dev/null 2>&1; then
@@ -78,6 +81,10 @@ jobs:
             else
               CODEGEN_STATUS="fail"
             fi
+          fi
+          CODEGEN_FENCE="text"
+          if [ "${CODEGEN_STATUS}" = "pass" ]; then
+            CODEGEN_FENCE="json"
           fi
           {
             echo ""
@@ -96,13 +103,12 @@ jobs:
             echo ""
             echo "<details><summary>compare_codegen.py output</summary>"
             echo ""
-            echo '```json'
+            echo "\`\`\`${CODEGEN_FENCE}"
             cat "${CODEGEN_OUT}"
             echo '```'
             echo ""
             echo "</details>"
           } >> "${GITHUB_STEP_SUMMARY}"
-          rm -f "${JIT_OUT}" "${CODEGEN_OUT}"
 
       - name: Write job summary
         if: always()
@@ -131,7 +137,10 @@ jobs:
             echo "| Overall report result | \`${META_OVERALL}\` |"
             echo ""
             if [ -x ".venv/bin/rvkit" ] && [ -f "tests/fixtures/rv64gc.elf" ]; then
-              .venv/bin/rvkit validate tests/fixtures/rv64gc.elf --profile rv64gc --format summary || true
+              if ! .venv/bin/rvkit validate tests/fixtures/rv64gc.elf --profile rv64gc --strict --format summary; then
+                echo ""
+                echo "> **Warning:** \`rvkit validate --profile rv64gc --strict\` exited non-zero."
+              fi
             fi
             if [ -f "${REPORT_DIR}/validation-report.md" ]; then
               echo ""

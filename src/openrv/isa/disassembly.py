@@ -184,8 +184,6 @@ def classify_rvv_instruction(mnemonic: str) -> str | None:
         return "mask_perm_move"
     if stem.startswith(_RVV_INT_ARITH_PREFIXES):
         return "integer_arith"
-    if stem.startswith("v"):
-        return "other_vector"
     return None
 
 

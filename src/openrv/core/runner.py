@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -52,15 +53,24 @@ def run_tool(
     if not all(isinstance(part, str) for part in argv):
         raise TypeError("all command arguments must be strings")
 
+    effective_env: dict[str, str] | None
+    if env is None:
+        effective_env = os.environ.copy()
+        effective_env["LC_ALL"] = "C"
+        effective_env["LANG"] = "C"
+    else:
+        effective_env = dict(env)
+
     try:
         completed = subprocess.run(
             argv,
             shell=False,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            env=env,
+            env=effective_env,
         )
         return CommandResult(
             command=argv,

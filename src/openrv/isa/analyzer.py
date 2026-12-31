@@ -155,6 +155,18 @@ def analyze_isa(
                 hint=missing.hint,
             )
         )
+    elif preview.machine_raw != 243:  # EM_RISCV
+        diagnostics.append(
+            Diagnostic(
+                level="warning",
+                code="non_riscv_elf",
+                message=(
+                    f"ELF machine field is {preview.machine_raw} (expected EM_RISCV=243); "
+                    "skipping RISC-V disassembly hints."
+                ),
+                hint="Inspect non-RISC-V binaries with `rvkit inspect`.",
+            )
+        )
     else:
         dis_res = run_tool([objdump.path, "-d", resolved_path], timeout=timeout)
         if dis_res.ok:

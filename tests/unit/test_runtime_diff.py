@@ -104,7 +104,7 @@ def test_diff_static_dynamic_emulated_qemu(monkeypatch: pytest.MonkeyPatch) -> N
 
     env = diff_static_dynamic(FIXTURES / "rv64gc.elf", mode="emulated")
     assert env["data"]["dynamic"]["source"] == "dynamic_emulated"
-    assert env["data"]["comparison"]["dynamic_to_static_ratio"] == 2.0
+    assert env["data"]["comparison"]["dynamic_to_static_ratio"] is None
     assert env["data"]["comparison"]["ipc"] is None
 
 

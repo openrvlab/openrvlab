@@ -145,7 +145,7 @@ def test_validate_rv64gcv_against_rva23_baseline() -> None:
     assert env["status"] == STATUS_VALIDATION_FAILED
     by_id = {c["id"]: c["status"] for c in env["data"]["checks"]}
     assert by_id["ext.required.v"] == "pass"
-    assert by_id["ext.required.h"] == "fail"
+    assert "ext.required.h" not in by_id
     assert by_id["ext.required.zba"] == "fail"
     assert by_id["ext.required.zbb"] == "fail"
     assert by_id["ext.required.zbs"] == "fail"

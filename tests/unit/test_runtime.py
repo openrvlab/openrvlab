@@ -125,11 +125,15 @@ def test_profile_binary_mocked_native_and_emulated(monkeypatch: pytest.MonkeyPat
                 stdout="",
                 stderr="1000,,cycles,100,100.00,,\n2000,,instructions,100,100.00,,\n",
             )
+        # QEMU writes `-d in_asm` output to the `-D <logfile>` path, separate from guest stderr.
+        if "-D" in args:
+            log_path = Path(args[args.index("-D") + 1])
+            log_path.write_text("IN: main\n0x1000: 00000013 nop\n0x1004: 00000073 ecall\n", encoding="utf-8")
         return CommandResult(
             command=list(args),
             returncode=0,
             stdout="",
-            stderr="IN: main\n0x1000: 00000013 nop\n0x1004: 00000073 ecall\n",
+            stderr="0xdeadbeef: guest error must not inflate trace\n",
         )
 
     monkeypatch.setattr(
