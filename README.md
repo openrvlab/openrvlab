@@ -1,14 +1,16 @@
 # OpenRV Lab
 
-**Evidence-First RISC-V Binary Intelligence — From Classroom ELF Inspection to Multi-Board CI**
+**OpenRV Lab — Understand. Validate. Optimize. RISC-V.**
+
+*An open-source engineering toolkit for inspecting RISC-V binaries, understanding compiler output, validating target compatibility, and reproducing performance experiments — from ELF files to real RISC-V hardware.*
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Dependencies: Python stdlib only](https://img.shields.io/badge/deps-0%20third--party%20(stdlib)-brightgreen.svg)](pyproject.toml)
-[![Tests: 367 passing](https://img.shields.io/badge/tests-367%20passing-brightgreen.svg)](#running-tests)
+[![Tests: 368 passing](https://img.shields.io/badge/tests-368%20passing-brightgreen.svg)](#running-tests)
 [![Profiles: 26 built-in](https://img.shields.io/badge/board%20profiles-26%20built--in-informational.svg)](#26-built-in-board-and-isa-profiles)
 [![JSON Schema: 1.0](https://img.shields.io/badge/schema__version-1.0-orange.svg)](docs/architecture/json-schema.md)
 
-**OpenRV Lab (`rvkit`)** bridges the gap between what a RISC-V binary *declares* in `.riscv.attributes`, what the compiler actually *emits* in `.text`, and what target hardware or an emulator can *execute*. It gives students, compiler engineers, and board bring-up teams one reproducible, offline-first CLI — zero third-party Python dependencies required.
+**OpenRV Lab (`rvkit`)** bridges the gap between what a RISC-V binary *declares* in `.riscv.attributes`, what the compiler actually *emits* in `.text`, and what target hardware or an emulator can *execute* — with zero third-party Python dependencies.
 
 ---
 
@@ -71,6 +73,29 @@ All six interactive explorers run on Python's stdlib `curses` module — **zero 
 
 ---
 
+## 3 Outcome-First Use Cases
+
+1. **Will my RISC-V binary work on this board?**
+   ```bash
+   rvkit validate application.elf --profile visionfive2
+   rvkit validate application.elf -i   # check all 26 profiles side by side
+   ```
+   Flags incompatible ABIs, missing required extensions, and disallowed features (such as RVV 1.0 on `visionfive2`) — with `--strict` CI gating and honest `validated` vs. `provisional` tags.
+2. **What did my compiler actually generate?**
+   ```bash
+   rvkit isa application.elf
+   rvkit isa application.elf -i        # filter RVV, C, F/D, Zba/Zbb, and anomalies
+   ```
+   Strictly separates declared `.riscv.attributes` from statically observed disassembly so you immediately catch `rvv_declared_not_observed` or draft `XTheadVector` 0.7.1 vs. ratified RVV 1.0 mismatches.
+3. **Which compiler produces better output?**
+   ```bash
+   rvkit compiler matrix program.c --profiles rv64gcv,banana-pi-f3 --toolchains gcc,clang
+   rvkit compiler matrix program.c -i  # interactive builder + pairwise diff viewer
+   ```
+   Compares `.text` bytes, `rvv_density`, `vset*` counts, compile time, and validation outcomes across GCC and Clang — exportable as offline HTML (`--format html > matrix.html`) or JSON (`schema_version: "1.0"`).
+
+---
+
 ## Command Overview (`rvkit 0.5.0`)
 
 | Command | Purpose | Formats |
@@ -94,7 +119,7 @@ Optional MLIR → LLVM IR → RISC-V lowering (`mlir-opt`, `mlir-translate`, `ll
 
 ## 26 Built-In Board and ISA Profiles
 
-List them live with `rvkit validate --list-profiles [--format text|json|summary]`, or author your own using [docs/guides/custom-profiles.md](docs/guides/custom-profiles.md).
+List them live with `rvkit validate --list-profiles [--format text|json|summary]`, browse the full [Hardware Compatibility Matrix](docs/hardware/compatibility-matrix.md), or author your own using [docs/guides/custom-profiles.md](docs/guides/custom-profiles.md).
 
 ### Validated on Cloud-V CI (physical `riscv64` runners)
 
@@ -153,7 +178,7 @@ Explore ready-to-run artifacts without writing boilerplate:
 ## Running Tests
 
 ```bash
-.venv/bin/pytest -q          # 367 passed (zero third-party runtime deps)
+.venv/bin/pytest -q          # 368 passed (zero third-party runtime deps)
 ```
 
 Capture a reproducible host, emulator, or board snapshot (saved to gitignored `./validation-reports/` and indexed in `./validation-reports/INDEX.md`):
@@ -167,14 +192,15 @@ Capture a reproducible host, emulator, or board snapshot (saved to gitignored `.
 
 ## Contributing & Good First PRs
 
-OpenRV Lab is built to be easy to jump into — no compiler doctorate required:
+OpenRV Lab is built to be easy to jump into — pick a **30-minute**, **2-hour**, or **weekend** task across our [5 Contribution Tracks](docs/contributing/tracks.md):
 
-- **Add a board profile (~20 lines of JSON)** — Drop a documented profile into `src/openrv/validation/profiles/` with a schema test in `tests/unit/test_validation_loader.py` (see [docs/guides/custom-profiles.md](docs/guides/custom-profiles.md)).
-- **Write student lab worksheets** — Turn `step_demo.c`, `bitmanip_crc.c`, or `tests/fixtures/mlir/` into short classroom exercises comparing declared vs. emitted vs. executed instructions.
-- **Extend RVV 1.0 execution in `RV64IMInterpreter`** — Add minimal experimental RVV 1.0 instruction execution in `src/openrv/runtime/` while keeping profile-aware trap gating accurate.
-- **Validate the Orange Pi RV2 ([#6](https://github.com/openrvlab/openrvlab/issues/6)) or other provisional boards** — Run `./scripts/validate_env.sh --label <board> --mode native` on real hardware and share `validation-report.md` via PR or issue (see [docs/guides/validation-testing.md](docs/guides/validation-testing.md)).
+- **Hardware Contributors** — Run `./scripts/validate_env.sh --label <board> --mode native` on real silicon (especially Orange Pi RV2 ([#6](https://github.com/openrvlab/openrvlab/issues/6)) or other provisional boards) and share `validation-report.md`.
+- **Python Developers** — Polish CLI hints, unit tests, any of the 6 stdlib `curses` TUIs, or the experimental `RV64IMInterpreter` (`src/openrv/runtime/`).
+- **Compiler Enthusiasts** — Add GCC vs. Clang or MLIR lowering fixtures (`tests/fixtures/mlir/`) and compare `vsetvli`/LMUL codegen.
+- **Students & Educators** — Turn `step_demo.c`, `bitmanip_crc.c`, or `dot_product.c` into short classroom worksheets.
+- **Docs & Community** — Add documented board profiles (~20 lines of JSON) or keep the [Hardware Compatibility Matrix](docs/hardware/compatibility-matrix.md) current.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch/PR conventions, browse [`good first issue`](https://github.com/openrvlab/openrvlab/labels/good%20first%20issue) / [`help wanted`](https://github.com/openrvlab/openrvlab/labels/help%20wanted), and report security issues via [SECURITY.md](SECURITY.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); browse [`good first issue`](https://github.com/openrvlab/openrvlab/labels/good%20first%20issue) / [`help wanted`](https://github.com/openrvlab/openrvlab/labels/help%20wanted); and report security issues via [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -187,4 +213,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch/PR conventions, browse [`good 
 
 ## Documentation
 
-[Install](docs/getting-started/install.md) · [CLI Reference](docs/cli-reference/commands.md) · [JSON Schema (`1.0`)](docs/architecture/json-schema.md) · [Custom Profiles](docs/guides/custom-profiles.md) · [Validation Guide](docs/guides/validation-testing.md) · [Cloud-V CI](docs/hardware/cloud-v-validation.md) · [QEMU Validation](docs/hardware/qemu-riscv64-validation.md) · [Orange Pi RV2](docs/hardware/orange-pi-rv2.md) · [MLIR Study](docs/research/mlir-llvm-codegen.md) · [Native JIT Study](docs/research/native-riscv-jit.md) · [Changelog](CHANGELOG.md) · [Release 0.5.0](docs/releases/0.5.0/0.5.0.md)
+[Install](docs/getting-started/install.md) · [CLI Reference](docs/cli-reference/commands.md) · [JSON Schema (`1.0`)](docs/architecture/json-schema.md) · [Custom Profiles](docs/guides/custom-profiles.md) · [Validation Guide](docs/guides/validation-testing.md) · [Compatibility Matrix](docs/hardware/compatibility-matrix.md) · [Contribution Tracks](docs/contributing/tracks.md) · [Governance](GOVERNANCE.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Cloud-V CI](docs/hardware/cloud-v-validation.md) · [QEMU Validation](docs/hardware/qemu-riscv64-validation.md) · [Orange Pi RV2](docs/hardware/orange-pi-rv2.md) · [MLIR Study](docs/research/mlir-llvm-codegen.md) · [Native JIT Study](docs/research/native-riscv-jit.md) · [Changelog](CHANGELOG.md) · [Release 0.5.0](docs/releases/0.5.0/0.5.0.md)
