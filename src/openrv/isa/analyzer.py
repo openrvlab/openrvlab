@@ -15,7 +15,7 @@ from openrv.core.models import (
 from openrv.core.runner import run_tool
 from openrv.core.tools import discover_tool, missing_tool_diagnostic
 from openrv.isa.attributes import parse_readelf_arch_attributes
-from openrv.isa.disassembly import parse_disassembly
+from openrv.isa.disassembly import parse_disassembly, parse_disassembly_entries
 
 STATIC_DISASSEMBLY_LIMITATION = (
     "Disassembly-derived instruction usage is static evidence only. It is not a "
@@ -34,33 +34,77 @@ def analyze_isa(
     timeout: float = 30.0,
 ) -> dict[str, Any]:
     """Analyze a RISC-V ELF binary's declared ISA attributes and static disassembly."""
+    envelope, _entries = _analyze_isa_impl(
+        path,
+        search_path=search_path,
+        timeout=timeout,
+        capture_entries=False,
+    )
+    return envelope
+
+
+def analyze_isa_with_entries(
+    path: str | Path,
+    *,
+    search_path: str | None = None,
+    timeout: float = 30.0,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Analyze an ELF and also return parsed per-instruction entries (out-of-band).
+
+    Keeps the ``schema_version: "1.0"`` envelope identical to ``analyze_isa()``
+    while giving ``rvkit isa --interactive`` the full instruction stream without
+    re-running ``objdump`` inside ``curses``.
+    """
+    return _analyze_isa_impl(
+        path,
+        search_path=search_path,
+        timeout=timeout,
+        capture_entries=True,
+    )
+
+
+def _analyze_isa_impl(
+    path: str | Path,
+    *,
+    search_path: str | None = None,
+    timeout: float = 30.0,
+    capture_entries: bool = False,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Internal implementation shared by ``analyze_isa`` and ``analyze_isa_with_entries``."""
     input_str = str(path)
     elf_path = Path(path)
     diagnostics: list[Diagnostic] = []
+    entries: list[dict[str, Any]] = []
 
     preview, err_diag = validate_elf_file(elf_path)
     if err_diag is not None or preview is None:
-        return build_envelope(
-            command="isa",
-            input_path=input_str,
-            status=STATUS_ERROR,
-            data={},
-            diagnostics=[err_diag] if err_diag is not None else [],
+        return (
+            build_envelope(
+                command="isa",
+                input_path=input_str,
+                status=STATUS_ERROR,
+                data={},
+                diagnostics=[err_diag] if err_diag is not None else [],
+            ),
+            entries,
         )
 
     readelf = discover_tool("readelf", search_path=search_path)
     objdump = discover_tool("objdump", search_path=search_path)
 
     if readelf is None and objdump is None:
-        return build_envelope(
-            command="isa",
-            input_path=input_str,
-            status=STATUS_ERROR,
-            data={},
-            diagnostics=[
-                missing_tool_diagnostic("readelf"),
-                missing_tool_diagnostic("objdump"),
-            ],
+        return (
+            build_envelope(
+                command="isa",
+                input_path=input_str,
+                status=STATUS_ERROR,
+                data={},
+                diagnostics=[
+                    missing_tool_diagnostic("readelf"),
+                    missing_tool_diagnostic("objdump"),
+                ],
+            ),
+            entries,
         )
 
     declared: dict[str, Any] = {
@@ -171,6 +215,8 @@ def analyze_isa(
         dis_res = run_tool([objdump.path, "-d", resolved_path], timeout=timeout)
         if dis_res.ok:
             parsed_dis = parse_disassembly(dis_res.stdout)
+            if capture_entries:
+                entries = parse_disassembly_entries(dis_res.stdout)
             observed = {
                 "source": "static_disassembly",
                 "available": True,
@@ -279,10 +325,13 @@ def analyze_isa(
         ],
     }
 
-    return build_envelope(
-        command="isa",
-        input_path=input_str,
-        status=STATUS_SUCCESS,
-        data=data,
-        diagnostics=diagnostics,
+    return (
+        build_envelope(
+            command="isa",
+            input_path=input_str,
+            status=STATUS_SUCCESS,
+            data=data,
+            diagnostics=diagnostics,
+        ),
+        entries,
     )

@@ -35,7 +35,8 @@ from openrv.core.models import (
     Diagnostic,
     build_envelope,
 )
-from openrv.isa.analyzer import analyze_isa
+from openrv.isa.analyzer import analyze_isa, analyze_isa_with_entries
+from openrv.isa.tui import run_interactive_isa
 from openrv.reporting.html_formatter import format_html
 from openrv.reporting.json_formatter import format_json
 from openrv.reporting.summary_formatter import format_summary
@@ -105,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Analyze declared RISC-V ELF attributes separately from static disassembly.",
     )
     isa_p.add_argument("file", help="Path to the RISC-V ELF binary to analyze.")
+    isa_p.add_argument(
+        "-i",
+        "--interactive",
+        "--tui",
+        dest="interactive",
+        action="store_true",
+        default=False,
+        help="Launch the stdlib curses interactive disassembly and extension explorer (requires a TTY).",
+    )
     isa_p.add_argument(
         "--format",
         dest="output_format",
@@ -614,6 +624,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "inspect":
         envelope = inspect_elf(args.file, search_path=search_path)
     elif args.command == "isa":
+        if args.interactive:
+            if args.output_format == "json":
+                err_env = build_envelope(
+                    command="isa",
+                    input_path=args.file,
+                    status=STATUS_ERROR,
+                    data={"interactive": True},
+                    diagnostics=[
+                        Diagnostic(
+                            level="error",
+                            code="invalid_cli_flags",
+                            message="--interactive/--tui cannot be combined with --format json.",
+                            hint="Remove --format json to launch the TUI, or omit --interactive for JSON output.",
+                        )
+                    ],
+                )
+                sys.stderr.write(format_text(err_env) + "\n")
+                return EXIT_ERROR
+            if not (sys.stdin.isatty() and sys.stdout.isatty()):
+                err_env = run_interactive_isa(args.file, {})
+                sys.stderr.write(format_text(err_env) + "\n")
+                return EXIT_ERROR
+            isa_report, isa_entries = analyze_isa_with_entries(args.file, search_path=search_path)
+            if isa_report.get("status") == STATUS_ERROR:
+                sys.stderr.write(format_text(isa_report) + "\n")
+                return EXIT_ERROR
+            tui_env = run_interactive_isa(args.file, isa_report, entries=isa_entries)
+            if tui_env.get("status") == STATUS_ERROR:
+                sys.stderr.write(format_text(tui_env) + "\n")
+                return EXIT_ERROR
+            return EXIT_SUCCESS
         envelope = analyze_isa(args.file, search_path=search_path)
     elif args.command == "validate":
         if args.list_profiles:
