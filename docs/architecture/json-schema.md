@@ -30,7 +30,7 @@ Every OpenRV Lab command supporting `--format json` emits valid UTF-8 JSON with 
 - `schema_version` (`string`): Public JSON schema version (`"1.0"`).
 - `openrv_version` (`string`): OpenRV Lab release version (`"0.5.0"`).
 - `command` (`string`): One of `"inspect"`, `"isa"`, `"validate"`, `"compare"`, `"bench"`, `"compiler"`, `"runtime"`, or `"doctor"`.
-- `input.path` (`string`): Exact input file path passed by the caller.
+- `input.path` (`string | null`): Exact input file path passed by the caller (`null` for commands without a file input such as `validate --list-profiles`, `compiler detect`, and `doctor`).
 - `status` (`string`):
   - `"success"` (exit code `0`)
   - `"validation_failed"` (exit code `1`)
@@ -65,8 +65,11 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
   - `present`: boolean | null (`false` when `.comment` is absent/empty; `null` if backend failed to read it)
   - `raw_strings`: list of deduplicated verbatim `.comment` strings | null
   - `compilers`: list of `{ "name": "gcc" | "clang", "version": str | null, "raw": str }` | null
-- `sections`: list of section header objects (`index`, `name`, `type`, `address`, `offset`, `size`, `entsize`, `flags`, `link`, `info`, `align`)
-- `segments`: list of program header objects (`type`, `offset`, `virt_addr`, `phys_addr`, `file_size`, `mem_size`, `flags`, `align`)
+- `dwarf_producer` *(additive in 0.5.0)*: `{ "source", "present", "status", "reason", "producers", "per_producer", "producer_flags" }` (`status: "not_checked"` and `producer_flags: null` when `.debug_info` is absent or unreadable)
+- `notes` *(additive in 0.5.0)*: `{ "source": "elf_notes", "present": bool | null, "build_id": str | null, "abi_tag": object | null, "sections": list | null }`
+- `linker_hints` *(additive in 0.5.0)*: list of explicit linker hints (`ld.bfd`, `ld.lld`, `gold`) derived from `.comment` / ELF notes
+- `sections`: list of section header objects (`index`, `name`, `type`, `address`, `offset`, `size`, `entsize`, `flags`, `link`, `info`, `align`) | null (when `readelf -S` fails)
+- `segments`: list of program header objects (`type`, `offset`, `virt_addr`, `phys_addr`, `file_size`, `mem_size`, `flags`, `align`) | null (when `readelf -l` fails)
 - `symbols`: `{ "count": int | null, "entries": list | null }`
 - `relocations`: `{ "count": int | null, "entries": list | null }`
 
@@ -80,8 +83,8 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
   - `stack_align_bytes`: integer | null
   - `unaligned_access`: string | null
   - `arch_raw`: string | null
-  - `parsed_arch`: object | null (`raw`, `valid`, `xlen`, `base_isa`, `base_version`, `g_shorthand`, `extensions`, `extension_names`, `warnings`, `errors`)
-  - `vector_attributes` *(additive)*: object | null (`has_v_extension`, `v_version`, `zve_extensions`, `zvl_extensions`, `min_vlen_bits`, `other_vector_extensions`, `declared_vector_present`)
+  - `parsed_arch`: object | null (`raw`, `valid`, `xlen`, `base_isa`, `base_version`, `g_shorthand`, `extensions`, `extension_names`, `vendor_extensions`, `warnings`, `errors`)
+  - `vector_attributes` *(additive)*: object | null (`has_v_extension`, `v_version`, `zve_extensions`, `zvl_extensions`, `min_vlen_bits`, `other_vector_extensions`, `vendor_vector_extensions`, `draft_rvv_0p7_detected`, `declared_vector_present`)
 - `observed_disassembly`:
   - `source`: `"static_disassembly"`
   - `available`: boolean
@@ -101,6 +104,7 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
 
 - `backend`: `{ "readelf": BackendTool | null, "objdump": BackendTool | null }`
 - `profile`: `{ "name": str, "description": str | null, "source": str, "schema_version": str | null }`
+- `strict`: boolean (`true` when `--strict` is set; causes `unknown`/`not_checked` to exit `1`)
 - `result`: `"pass"` | `"fail"`
 - `summary`: `{ "total": int, "pass": int, "fail": int, "unknown": int, "not_checked": int }`
 - `checks`: list of:
@@ -136,3 +140,24 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
 - `samples`: list of `{ "run": int, "elapsed_ms": float, "returncode": int, "stdout_bytes": int, "stderr_bytes": int }`
 - `all_runs_succeeded`: boolean
 - `caveats`: list of explicit timing/emulation caveat strings
+
+## `compiler` payload (`data`)
+
+- `subcommand`: `"detect"` | `"build"` | `"matrix"`
+- `detect`: `summary` (`found`, `total`, `missing`), `tools` (list of `{ "name", "found", "path", "version" }`)
+- `build`: `build` (toolchain, profile, `derived_flags`, `argv`, `output_path`, `returncode`, `elapsed_ms`, `compiled`) and `post_build` (`isa`, `validate`, `validate_result`, `validate_summary`)
+- `matrix`: `cells` (per toolchain × profile build/validation/metrics), `comparisons` (pairwise `compare` envelopes), `baseline`, `baseline_deltas` (with `code_size`, `rvv_density_pct` in percentage points, `vset_count`, `compile_time_ms`, `regressed`, `regressions`), `thresholds`
+
+## `runtime` payload (`data`, experimental)
+
+- `subcommand`: `"profile"` | `"step"` | `"diff"`; `experimental`: `true`
+- `profile`: `status`, `dynamic` (`source`: `"dynamic_native"` | `"dynamic_emulated"` | `null`, `tool`, `metrics`, `elapsed_ms`), `static` (`source`: `"static_disassembly"`, counts), `caveats`
+- `step`: `entry_point`, `final_pc`, `steps`, `halted`, `halt_reason`, `registers`, `histogram`, `watch_events`, `trace`, `caveats` (note: `--format jsonl` streams raw trace entries per line on `stdout`, or a single JSONL error record on `stderr` when `status == "error"`)
+- `diff`: `static`, `dynamic`, `comparison` (`rows`, `dynamic_to_static_ratio` — `null` for `dynamic_emulated`, `ipc` — native only, `note`), `caveats`
+
+## `doctor` payload (`data`)
+
+- `host`: `{ "os", "kernel", "arch", "python_version" }`
+- `summary`: `{ "found": int, "total": int, "missing": int }`
+- `capabilities`: `{ "core_elf_analysis", "compiler_workflows", "mlir_lowering", "emulated_execution", "native_profiling" }`
+- `tools`: list of `{ "name", "category", "found", "path", "version", "install_hint" }`

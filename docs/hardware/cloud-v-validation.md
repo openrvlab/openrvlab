@@ -8,6 +8,7 @@ OpenRV Lab `0.3.1` (`rvkit`) was validated natively on two physical `riscv64` bo
 - **Commit:** `8ce0713ed508b5919c32fa6542b3d5bf34cdf6d5` (`main`)
 - **Timestamp (UTC):** `2026-12-28`
 - **Orange Pi RV2 note:** `banana-pi-f3` exercises the same SpacemiT K1 / RVV 1.0 SoC class, while **physical Orange Pi RV2 board validation remains pending** (see [orange-pi-rv2.md](orange-pi-rv2.md)).
+- **Additional CI runner & label note:** `milkv-jupiter2` (SpacemiT K3 / X100, RVA23, RVV 1.0) is configured in `.github/workflows/riscv-hardware.yml` (report pending). The archived VisionFive 2 folder uses the auto-detected device-tree label `starfive-visionfive-2-v1.3b`, mapped as an alias to the `visionfive2` profile/runner label in `scripts/validate_env.sh`.
 
 ## Summary
 

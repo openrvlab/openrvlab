@@ -24,9 +24,11 @@ rvkit doctor
 
 | Code | Meaning |
 |---:|---|
-| `0` | Success (for `validate`: no profile rules failed) |
-| `1` | Validation failure (one or more profile rules reported `fail`) |
-| `2` | Operational or input error (missing file, non-ELF/malformed input, invalid/missing profile, missing required backend tools, invalid CLI usage) |
+| `0` | Success (for `validate`: no profile rules failed, and no `unknown`/`not_checked` rules when `--strict` is set) |
+| `1` | Validation failure (`validate` rule failure or `--strict` on `unknown`/`not_checked`; `bench` non-zero target exit; `compiler build` failure or `matrix --fail-on-regression`) |
+| `2` | Operational or input error (missing file, non-ELF/malformed input, invalid/missing profile, invalid compiler flags, missing required backend tools, invalid CLI usage) |
+
+> **Stream routing:** `--format json` always writes the JSON envelope (including error envelopes) to `stdout`. `--format text`, `--format summary`, and `--format html` write error envelopes (`status: "error"`) to `stderr`. `--format jsonl` (`runtime step`) writes trace lines to `stdout` and a JSONL error record to `stderr` on error.
 
 ## `rvkit inspect`
 
@@ -42,6 +44,7 @@ rvkit inspect <file.elf> [--format text|json]
 - ELF class (`ELF32`/`ELF64`), endianness (`little`/`big`), machine architecture, ELF type, OS/ABI, derived RISC-V ABI (`lp64`, `lp64d`, `ilp32`, etc. from `e_flags`), float ABI, entry point, and raw/decoded `e_flags`.
 - Sections, program headers/segments, symbol count & entries, relocation count & entries (when readable by the backend).
 - Producer/compiler metadata parsed from `.comment` (`readelf -p .comment`), including verbatim `raw_strings` and normalized GCC/Clang entries when present.
+- DWARF `DW_AT_producer` flags (via GNU `readelf --debug-dump=info` or `llvm-dwarfdump --debug-info`; `status: "not_checked"` when `.debug_info` is absent or unreadable), ELF notes (`.note.gnu.build-id`, `.note.ABI-tag`), and explicit linker hints (`ld.bfd`, `ld.lld`, `gold`).
 
 **Dependencies:** Requires a `readelf` backend (`riscv64-linux-gnu-readelf`, `llvm-readelf`, or `readelf`).
 
@@ -54,7 +57,7 @@ rvkit isa <file.elf> [--format text|json]
 ```
 
 **Sections reported:**
-- **`declared_attributes`**: parsed from `.riscv.attributes` (`Tag_RISCV_arch`, `Tag_RISCV_stack_align`, `Tag_RISCV_unaligned_access`) via `readelf -A`, including structured RVV 1.0 metadata (`vector_attributes`: `v`, `zve*`, `zvl*`, `min_vlen_bits`).
+- **`declared_attributes`**: parsed from `.riscv.attributes` (`Tag_RISCV_arch`, `Tag_RISCV_stack_align`, `Tag_RISCV_unaligned_access`) via `readelf -A`, including structured RVV 1.0 metadata (`vector_attributes`: `v`, `zve*`, `zvl*`, `min_vlen_bits`) and vendor/draft extensions (`vendor_extensions`, `vendor_vector_extensions`, `draft_rvv_0p7_detected`, distinguishing `XTheadVector` draft RVV 0.7.1 from ratified RVV 1.0).
 - **`observed_disassembly`**: parsed from `objdump -d`, including decoded instruction count, unique mnemonics, 16-bit compressed vs 32-bit standard instruction counts, decoding anomalies, mnemonic frequency table, conservative extension hints, and RVV 1.0 instruction-class breakdown (`vector_summary`: `config`, `load_store`, `integer_arith`, `fp_arith`, `mask_perm_move`, `other_vector`).
 - **`limitations`**: explicit reminders that declared attributes do not prove physical CPU support and disassembly observations are static evidence only.
 
@@ -81,7 +84,7 @@ rvkit validate --list-profiles [--format text|json|summary]
 - `rv64gc` — 64-bit little-endian RISC-V, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`.
 - `rv64gc_zba_zbb` — 64-bit little-endian RISC-V with bitmanip, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb`.
 - `rv64gcv` — 64-bit little-endian RISC-V with RVV 1.0, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, v, zicsr, zifencei`.
-- `rva23-baseline` — Conservative RVA23-class baseline (`lp64d`, `rv64i`, requires `GCV` + `h`, `zba`, `zbb`, `zbs`).
+- `rva23-baseline` — Conservative RVA23U64-class userspace baseline (`lp64d`, `rv64i`, requires `GCV` + `zba`, `zbb`, `zbs`; excludes supervisor-only hypervisor `h`).
 - `visionfive2` — StarFive VisionFive 2 (JH7110 / SiFive U74-MC, RV64GC + `zba`, `zbb`, `lp64d`).
 
 Pass `--strict` in CI to fail (exit `1`) when any rule evaluates to `unknown` or `not_checked`.
@@ -164,8 +167,8 @@ Detect installed toolchains, run profile-driven builds with automatic `isa` + `v
 
 ```bash
 rvkit compiler detect [--format text|json]
-rvkit compiler build <source.c> --toolchain {gcc,clang} --profile <name-or-path> [-O O2] [-g] [-o out.elf] [--format text|json|summary]
-rvkit compiler matrix <source.c> --profiles rv64gc,rv64gcv [--toolchains gcc,clang] [--baseline rv64gc] [--fail-on-regression] [--format text|json|summary|html]
+rvkit compiler build <source.c> --toolchain {gcc,clang} --profile <name-or-path> [-O|--opt-level O2] [-g] [-o|--output out.elf] [--timeout SEC] [--format text|json|summary]
+rvkit compiler matrix <source.c> --profiles rv64gc,rv64gcv [--toolchains gcc,clang] [-O|--opt-level O2] [-g] [--output-dir DIR] [--timeout SEC] [--baseline rv64gc] [--fail-on-regression] [--format text|json|summary|html]
 ```
 
 Note: `compiler build` and `compiler matrix` link an executable (so C sources must define `main()`). Matrix regression gating supports `--max-code-size-regression-pct`, `--max-compile-time-regression-pct`, and `--max-vset-increase` (vector config `vset*` instruction count).

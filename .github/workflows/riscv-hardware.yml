@@ -7,6 +7,9 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "integrations/**"
+      - "research/**"
+      - "pyproject.toml"
       - "scripts/validate_env.sh"
       - ".github/workflows/riscv-hardware.yml"
 
@@ -28,6 +31,7 @@ jobs:
             board: Milk-V Jupiter 2 (SpacemiT K3 / X100, RVA23, RVV 1.0, H)
 
     runs-on: [self-hosted, "${{ matrix.label }}"]
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository

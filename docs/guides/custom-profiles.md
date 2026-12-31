@@ -8,11 +8,14 @@
 
 | Name | ELF / ABI | Base ISA | Key expectations |
 |---|---|---|---|
-| `orange-pi-rv2` | `ELF64`, little-endian, `lp64d` | `rv64i` | Provisional SpacemiT K1/X1-class profile: requires `GC` + `v`, `zba`, `zbb` (physical validation pending — see #6) |
+| `banana-pi-f3` | `ELF64`, little-endian, `lp64d` | `rv64i` | Banana Pi BPI-F3 (SpacemiT K1 / X60, RVA22): requires `GCV` + `zba`, `zbb` |
+| `orange-pi-rv2` | `ELF64`, little-endian, `lp64d` | `rv64i` | Provisional SpacemiT K1/X1-class profile: requires `GCV` + `zba`, `zbb` (physical validation pending — see #6) |
 | `qemu-riscv64-virt` | `ELF64`, little-endian, `lp64d` | `rv64i` | Emulated QEMU `virt` baseline: requires `i, m, a, f, d, c, zicsr, zifencei` |
 | `rv64gc` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, zicsr, zifencei` |
 | `rv64gcv` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, v, zicsr, zifencei` |
 | `rv64gc_zba_zbb` | `ELF64`, little-endian, `lp64d` | `rv64i` | Requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb` |
+| `rva23-baseline` | `ELF64`, little-endian, `lp64d` | `rv64i` | Conservative RVA23U64 userspace baseline: requires `GCV` + `zba`, `zbb`, `zbs` (excludes supervisor-only `h`) |
+| `visionfive2` | `ELF64`, little-endian, `lp64d` | `rv64i` | StarFive VisionFive 2 (JH7110 / SiFive U74-MC): requires `GC` + `zba`, `zbb`; disallows `v` |
 | `rv32imac` | `ELF32`, little-endian, `ilp32` | `rv32i` | Requires `i, m, a, c`; disallows `f, d, v` |
 
 List all bundled profiles directly from the CLI:
@@ -20,6 +23,7 @@ List all bundled profiles directly from the CLI:
 ```bash
 rvkit validate --list-profiles
 rvkit validate --list-profiles --format json
+rvkit validate --list-profiles --format summary
 ```
 
 Run a built-in profile by name:
@@ -68,9 +72,11 @@ Every rule produces one of four statuses along with exact evidence:
 - **`not_checked`** — required backend tool or input source was unavailable for that rule.
 
 Overall exit codes:
-- `0` — no rules reported `fail` (check `summary.unknown` and `summary.not_checked` for incomplete checks).
-- `1` — one or more rules reported `fail`.
+- `0` — no rules reported `fail` (with `--strict`, no rules reported `unknown` or `not_checked` either).
+- `1` — one or more rules reported `fail`, or `--strict` encountered `unknown`/`not_checked`.
 - `2` — operational/input error (missing file, malformed/non-ELF input, invalid profile JSON, unknown expectation key, or no backend tools found).
+
+Pass `--format summary` for compact GitHub-Flavored Markdown output suitable for `$GITHUB_STEP_SUMMARY`.
 
 ## Example custom board profile
 

@@ -13,7 +13,10 @@ from typing import Any
 def _cell(value: Any) -> str:
     if value is None:
         return "n/a"
-    return str(value).replace("|", "\\|").replace("\n", " ")
+    text = str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    text = text.replace("\\", "\\\\").replace("|", "\\|")
+    text = text.replace("<", "&lt;").replace(">", "&gt;")
+    return text
 
 
 def _format_diagnostics_md(diagnostics: list[dict[str, Any]]) -> list[str]:
@@ -21,10 +24,13 @@ def _format_diagnostics_md(diagnostics: list[dict[str, Any]]) -> list[str]:
         return []
     lines = ["", "**Diagnostics:**"]
     for diag in diagnostics:
-        level = str(diag.get("level", "info")).upper()
-        code = diag.get("code", "unknown")
-        message = diag.get("message", "")
+        level = _cell(str(diag.get("level", "info")).upper())
+        code = _cell(diag.get("code", "unknown"))
+        message = _cell(diag.get("message", ""))
         lines.append(f"- **{level}** (`{code}`): {message}")
+        hint = diag.get("hint")
+        if hint:
+            lines.append(f"  - *Hint:* {_cell(hint)}")
     return lines
 
 
@@ -294,10 +300,18 @@ def _format_compiler_summary(envelope: dict[str, Any]) -> str:
                 ct = entry.get("compile_time_ms") or {}
                 cs_pct = f" ({_signed(cs.get('percent_change'))}%)" if cs.get("percent_change") is not None else ""
                 ct_pct = f" ({_signed(ct.get('percent_change'))}%)" if ct.get("percent_change") is not None else ""
-                row_status = "REGRESSION" if entry.get("regressed") else "OK"
+                no_metrics = cs.get("delta") is None
+                if no_metrics:
+                    row_status = "N/A"
+                elif entry.get("regressed"):
+                    row_status = "REGRESSION"
+                else:
+                    row_status = "OK"
+                cs_text = "n/a" if no_metrics else f"{_signed(cs.get('delta'))}{cs_pct}"
+                rvv_text = "n/a" if rvv.get("delta") is None else f"{_signed(rvv.get('delta'))} pp"
                 lines.append(
                     f"| `{_cell(entry.get('candidate_id'))}` | `{_cell(entry.get('baseline_id'))}` | "
-                    f"{_signed(cs.get('delta'))}{cs_pct} | {_signed(rvv.get('delta'))}% | "
+                    f"{cs_text} | {rvv_text} | "
                     f"{_signed(vs.get('delta'))} | {_signed(ct.get('delta'))}{ct_pct} | {row_status} |"
                 )
         comps = data.get("comparisons") or []
@@ -389,6 +403,16 @@ def _format_runtime_summary(envelope: dict[str, Any]) -> str:
             ]
         )
 
+    if envelope.get("status") == "error":
+        return "\n".join(
+            [
+                f"### `rvkit runtime {sub}` — ERROR",
+                "",
+                f"- **File:** `{_cell((envelope.get('input') or {}).get('path'))}`",
+                *_format_diagnostics_md(diagnostics),
+            ]
+        )
+
     static = data.get("static") or {}
     dyn = data.get("dynamic") or {}
     comp = data.get("comparison") or {}
@@ -425,9 +449,11 @@ def _format_runtime_summary(envelope: dict[str, Any]) -> str:
         )
         for row in top[:10]:
             lines.append(
-                f"| `{_cell(row.get('mnemonic'))}` | {row.get('static_count')} | "
-                f"{row.get('static_share_pct')}% | n/a |"
+                f"| `{_cell(row.get('mnemonic'))}` | {_cell(row.get('static_count'))} | "
+                f"{_cell(row.get('static_share_pct'))}% | n/a |"
             )
+        if len(top) > 10:
+            lines.append(f"\n*Showing top 10 of {len(top)} static mnemonics.*")
     lines.extend(_format_diagnostics_md(diagnostics))
     lines.extend(
         [
@@ -443,6 +469,7 @@ def _format_runtime_summary(envelope: dict[str, Any]) -> str:
 
 def _format_doctor_summary(envelope: dict[str, Any]) -> str:
     data = envelope.get("data") or {}
+    diagnostics = envelope.get("diagnostics") or []
     host = data.get("host") or {}
     caps = data.get("capabilities") or {}
     summary = data.get("summary") or {}
@@ -459,7 +486,7 @@ def _format_doctor_summary(envelope: dict[str, Any]) -> str:
         "| --- | :---: |",
     ]
     for cap, ok in caps.items():
-        lines.append(f"| `{cap}` | {'yes' if ok else 'no'} |")
+        lines.append(f"| `{_cell(cap)}` | {'yes' if ok else 'no'} |")
     lines.extend(
         [
             "",
@@ -472,9 +499,10 @@ def _format_doctor_summary(envelope: dict[str, Any]) -> str:
             detail = _cell(tool.get("version"))
             status = "found"
         else:
-            detail = f"`{_cell(tool.get('install_hint'))}`"
+            detail = _cell(tool.get("install_hint"))
             status = "missing"
         lines.append(f"| `{_cell(tool.get('name'))}` | `{_cell(tool.get('category'))}` | {status} | {detail} |")
+    lines.extend(_format_diagnostics_md(diagnostics))
     return "\n".join(lines)
 
 

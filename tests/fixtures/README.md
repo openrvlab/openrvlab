@@ -14,7 +14,9 @@ Small, pre-built RISC-V ELF binaries so students can try `rvkit` immediately wit
 ```bash
 rvkit isa tests/fixtures/rv64gcv.elf
 rvkit validate tests/fixtures/rv64gc.elf --profile rv32imac
-rvkit compare <(rvkit isa tests/fixtures/rv64gc.elf --format json) <(rvkit isa tests/fixtures/rv64gcv.elf --format json)
+rvkit isa tests/fixtures/rv64gc.elf --format json > /tmp/isa-gc.json
+rvkit isa tests/fixtures/rv64gcv.elf --format json > /tmp/isa-gcv.json
+rvkit compare /tmp/isa-gc.json /tmp/isa-gcv.json
 ```
 
 For compiler-matrix C kernels (no libc/headers required), see [`compiler/README.md`](compiler/README.md).

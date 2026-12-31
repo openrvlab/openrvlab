@@ -1,8 +1,8 @@
 # OpenRV Lab --- Project Overview
 
-**Project status:** Active development (current release: `v0.4.0`)\
+**Project status:** Active development (current release: `v0.5.0`, plus unreleased `main` features)\
 **Working name:** OpenRV Lab\
-**Initial release target:** `0.1.0` --- RISC-V Binary Intelligence (shipped); **Current release:** `v0.4.0` (`195/195` pytest tests passing)\
+**Initial release target:** `0.1.0` --- RISC-V Binary Intelligence (shipped); **Current release:** `v0.5.0` (see `CHANGELOG.md` and `pytest` for live suite counts)\
 **Project model:** Founder-led, open-source engineering toolkit\
 **Primary platform:** Linux; initial hardware reference: Orange Pi RV2 (physical validation pending) + verified Cloud-V native CI boards (`banana-pi-f3`, `starfive-visionfive-2-v1.3b`; `milkv-jupiter2` configured for RVA23)\
 **License:** Apache License 2.0
@@ -174,15 +174,15 @@ Python package namespace remains `src/openrv/`).
                           wrappers, optional MLIR 
                           integration             
 
-  `rv-runtime`            Interpreter, profiling, **Planned / Research
-                          and JIT experiments     (`v0.6.0`)** (P3)
+  `rv-runtime`            Interpreter, profiling, **Experimental on `main`**
+                          and JIT experiments     (JIT PoC under `research/`)
   -----------------------------------------------------------------------
 
-The `rv-inspect`, `rv-isa`, `rv-validate`, `rv-bench`, and `rv-compare`
-modules are shipped and covered by automated unit, integration, and
-regression tests. Compiler workflow integration (`rv-compiler`) is
-planned for `v0.5.0`, and runtime/JIT experiments (`rv-runtime`) are
-planned as isolated research work in `v0.6.0`.
+The `rv-inspect`, `rv-isa`, `rv-validate`, `rv-bench`, `rv-compare`,
+`rv-compiler`, and `doctor` modules are implemented and covered by
+automated unit, integration, and regression tests; `rv-runtime`
+(`profile`, `step`, `diff`) is implemented on `main` as experimental,
+with `research/riscv-jit/` kept isolated from core `rvkit`.
 
 ## 6. Proposed user interface
 
@@ -196,7 +196,11 @@ rvkit isa application.elf
 rvkit validate application.elf --profile rv64gc
 rvkit validate application.elf --profile banana-pi-f3 --strict --format summary
 rvkit bench ./benchmark --warmup 1 --runs 5 --format json
-rvkit compare baseline.json candidate.json --format summary
+rvkit compare baseline.json candidate.json --format html
+rvkit compiler detect
+rvkit compiler matrix app.c --profiles rv64gc,rv64gcv --baseline rv64gc --format html
+rvkit runtime diff ./app --mode emulated --format summary
+rvkit doctor --format summary
 ```
 
 CLI design requirements:

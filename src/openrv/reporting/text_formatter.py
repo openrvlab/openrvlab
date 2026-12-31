@@ -662,7 +662,7 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
                 rvv = entry.get("rvv_density_pct") or {}
                 vs = entry.get("vset_count") or {}
                 ct = entry.get("compile_time_ms") or {}
-                no_metrics = cs.get("baseline") is None and cs.get("candidate") is None
+                no_metrics = cs.get("delta") is None
                 if no_metrics:
                     tag = "N/A"
                 elif entry.get("regressed"):
@@ -671,7 +671,7 @@ def format_compiler_text(envelope: dict[str, Any]) -> str:
                     tag = "OK"
                 lines.append(
                     f"  [{tag:<10}] {entry.get('candidate_id')} vs {entry.get('baseline_id')}: "
-                    f"text={_fmt_delta_unit(cs, 'B')}, rvv_density={_fmt_delta_unit(rvv, '%')}, "
+                    f"text={_fmt_delta_unit(cs, 'B')}, rvv_density={_fmt_delta_unit(rvv, ' pp')}, "
                     f"vset*={_fmt_delta_unit(vs)}, compile={_fmt_delta_unit(ct, 'ms', decimals=2)}"
                 )
                 for reg in entry.get("regressions") or []:
@@ -799,6 +799,8 @@ def format_runtime_text(envelope: dict[str, Any]) -> str:
                     f"  {row['mnemonic']:<10} count={row['static_count']:<6} "
                     f"static_share={row['static_share_pct']}%  dynamic_share=n/a"
                 )
+            if len(top) > 5:
+                lines.append(f"  (+{len(top) - 5} more in --format json)")
 
     caveats = data.get("caveats") or []
     if caveats:
