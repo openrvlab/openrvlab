@@ -318,3 +318,53 @@ def parse_disassembly(text: str) -> dict[str, Any]:
             "mnemonics": sorted_vector_mnemonics,
         },
     }
+
+
+def parse_disassembly_entries(text: str) -> list[dict[str, Any]]:
+    """Parse GNU or LLVM ``objdump -d`` output into per-instruction entries.
+
+    Used by the interactive ``rvkit isa --interactive`` explorer so it can
+    display PC, raw encoding hex, mnemonic, operands, extension tags, and
+    decode anomalies without bloating the ``schema_version: "1.0"`` JSON report.
+    """
+    entries: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        match = _INSN_LINE_RE.match(line)
+        if not match:
+            continue
+
+        addr_str = match.group(1).strip().lower()
+        raw_hex = match.group(2).replace(" ", "").lower()
+        mnemonic = match.group(3).strip()
+        operands = (match.group(4) or "").strip()
+
+        if len(raw_hex) % 2 != 0:
+            continue
+        encoding_bytes = len(raw_hex) // 2
+        mnemonic_low = mnemonic.lower()
+
+        is_anomaly = (
+            mnemonic_low in _DECODE_FAILURE_TOKENS
+            or mnemonic.startswith("<")
+            or "(bad)" in operands.lower()
+        )
+        if is_anomaly:
+            rvv_class: str | None = None
+            tags: list[str] = []
+        else:
+            rvv_class = classify_rvv_instruction(mnemonic_low)
+            tags = classify_mnemonic_extension(mnemonic_low, encoding_bytes=encoding_bytes)
+
+        entries.append(
+            {
+                "pc": f"0x{addr_str}",
+                "raw_hex": raw_hex,
+                "encoding_bytes": encoding_bytes,
+                "mnemonic": mnemonic_low,
+                "operands": operands,
+                "extension_tags": tags,
+                "rvv_class": rvv_class,
+                "is_anomaly": is_anomaly,
+            }
+        )
+    return entries
