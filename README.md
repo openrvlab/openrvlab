@@ -71,6 +71,17 @@ All six interactive explorers run on Python's stdlib `curses` module — **zero 
 | `rvkit runtime step <elf> -i` | `-i`, `--interactive`, `--tui` | *[experimental]* Step-forward/back debugger with live register deltas & simulated traps |
 | `rvkit compiler matrix <src> -i` | `-i`, `--interactive`, `--tui` | Checkbox matrix builder + pairwise diff viewer (`.text`, `rvv_density`, `vset*`) |
 
+### Interactive Terminal Suite in Action
+
+**`rvkit build -i` — Profile picker, `--nostdlib` auto-detect & live command preview**  
+![rvkit build interactive TUI](docs/media/build-tui.gif)
+
+**`rvkit validate -i` — 26-board compatibility matrix with scrollable rule breakdown**  
+![rvkit validate 26-board compatibility matrix](docs/media/validate-tui.gif)
+
+**`rvkit runtime step -i` — *[experimental]* Step-forward/back debugger with register deltas & simulated traps**  
+![rvkit runtime step interactive debugger](docs/media/step-tui.gif)
+
 ---
 
 ## 3 Outcome-First Use Cases
