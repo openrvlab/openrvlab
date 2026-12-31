@@ -66,7 +66,16 @@ EOF
 }
 
 sanitize_name() {
-  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9._-' '-' | sed 's/^-*//; s/-*$//'
+  local val
+  val="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9._-' '-' | sed 's/^[.-]*//; s/[.-]*$//')"
+  if [[ "${val}" == "." || "${val}" == ".." ]]; then
+    val=""
+  fi
+  printf '%s' "${val}"
+}
+
+strip_newlines() {
+  printf '%s' "$1" | tr -d '\r\n'
 }
 
 is_placeholder_model() {
@@ -480,13 +489,13 @@ run_smoke "rvkit bench" "${OUTPUT_DIR}/bench.json" bench "${BENCH_CMD}" --warmup
 OVERALL_RESULT="$([[ "${OVERALL_FAIL}" -eq 0 ]] && echo "pass" || echo "fail")"
 
 cat > "${META_PATH}" <<EOF
-timestamp_utc=${TIMESTAMP_UTC}
-label=${SAFE_LABEL}
-arch=${ARCH}
-mode=${EXEC_MODE}
-profile=${PROFILE}
-pytest_status=${PYTEST_STATUS}
-overall_result=${OVERALL_RESULT}
+timestamp_utc=$(strip_newlines "${TIMESTAMP_UTC}")
+label=$(strip_newlines "${SAFE_LABEL}")
+arch=$(strip_newlines "${ARCH}")
+mode=$(strip_newlines "${EXEC_MODE}")
+profile=$(strip_newlines "${PROFILE}")
+pytest_status=$(strip_newlines "${PYTEST_STATUS}")
+overall_result=$(strip_newlines "${OVERALL_RESULT}")
 EOF
 
 {
@@ -605,14 +614,14 @@ EOF
     local target_dir="${dest_root}/${run_name}"
 
     if [[ ! -e "${target_dir}" ]]; then
-      mkdir -p "${dest_root}"
-      cp -r "${OUTPUT_DIR}" "${target_dir}"
+      mkdir -p -- "${dest_root}"
+      cp -r -- "${OUTPUT_DIR}" "${target_dir}"
       echo "Copied report to: ${target_dir}"
     else
       echo "Note: ${target_dir} already exists; keeping existing copy."
     fi
 
-    # Pre-flight checks before touching git or GitHub.
+    # Pre-flight checks before touching git or GitHub (report remains staged for manual submission).
     if ! command -v git >/dev/null 2>&1 || ! command -v gh >/dev/null 2>&1; then
       echo "Cannot open a draft PR automatically (requires both 'git' and GitHub CLI 'gh')."
       stage_commands "${dest_root}" "${run_name}" "${lbl}"

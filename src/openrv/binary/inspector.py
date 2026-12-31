@@ -62,7 +62,8 @@ def inspect_elf(
             diagnostics=[missing_tool_diagnostic("readelf")],
         )
 
-    header_res = run_tool([readelf.path, "-h", str(elf_path)], timeout=timeout)
+    resolved_path = str(elf_path.resolve())
+    header_res = run_tool([readelf.path, "-h", resolved_path], timeout=timeout)
     if not header_res.ok:
         detail = header_res.error or header_res.stderr.strip() or f"exit code {header_res.returncode}"
         diagnostics.append(
@@ -84,7 +85,7 @@ def inspect_elf(
     header = parse_readelf_header(header_res.stdout)
 
     sections: list[dict[str, Any]] = []
-    sec_res = run_tool([readelf.path, "-S", "-W", str(elf_path)], timeout=timeout)
+    sec_res = run_tool([readelf.path, "-S", "-W", resolved_path], timeout=timeout)
     if sec_res.ok:
         sections = parse_readelf_sections(sec_res.stdout)
     else:
@@ -97,7 +98,7 @@ def inspect_elf(
         )
 
     segments: list[dict[str, Any]] = []
-    seg_res = run_tool([readelf.path, "-l", "-W", str(elf_path)], timeout=timeout)
+    seg_res = run_tool([readelf.path, "-l", "-W", resolved_path], timeout=timeout)
     if seg_res.ok:
         segments = parse_readelf_segments(seg_res.stdout)
     else:
@@ -110,7 +111,7 @@ def inspect_elf(
         )
 
     symbols: list[dict[str, Any]] | None = None
-    sym_res = run_tool([readelf.path, "-s", "-W", str(elf_path)], timeout=timeout)
+    sym_res = run_tool([readelf.path, "-s", "-W", resolved_path], timeout=timeout)
     if sym_res.ok:
         symbols = parse_readelf_symbols(sym_res.stdout)
     else:
@@ -123,7 +124,7 @@ def inspect_elf(
         )
 
     relocations: list[dict[str, Any]] | None = None
-    rel_res = run_tool([readelf.path, "-r", "-W", str(elf_path)], timeout=timeout)
+    rel_res = run_tool([readelf.path, "-r", "-W", resolved_path], timeout=timeout)
     if rel_res.ok:
         relocations = parse_readelf_relocations(rel_res.stdout)
     else:
@@ -146,7 +147,7 @@ def inspect_elf(
             "compilers": [],
         }
     else:
-        com_res = run_tool([readelf.path, "-p", ".comment", str(elf_path)], timeout=timeout)
+        com_res = run_tool([readelf.path, "-p", ".comment", resolved_path], timeout=timeout)
         if com_res.ok:
             producer = parse_readelf_comment(com_res.stdout)
         else:
@@ -180,7 +181,7 @@ def inspect_elf(
             "sections": [],
         }
     else:
-        note_res = run_tool([readelf.path, "-n", str(elf_path)], timeout=timeout)
+        note_res = run_tool([readelf.path, "-n", resolved_path], timeout=timeout)
         if note_res.ok:
             notes = parse_readelf_notes(note_res.stdout)
         else:
@@ -205,7 +206,7 @@ def inspect_elf(
             "No .debug_info section present (binary may be stripped or compiled without -g)."
         )
     else:
-        dwarf_res = run_tool([readelf.path, "--debug-dump=info", str(elf_path)], timeout=timeout)
+        dwarf_res = run_tool([readelf.path, "--debug-dump=info", resolved_path], timeout=timeout)
         if dwarf_res.ok:
             dwarf_producer = parse_readelf_dwarf_producers(dwarf_res.stdout)
         else:

@@ -74,6 +74,7 @@ def analyze_isa(
         "vector_attributes": None,
     }
 
+    resolved_path = str(elf_path.resolve())
     if readelf is None:
         missing = missing_tool_diagnostic("readelf")
         diagnostics.append(
@@ -85,7 +86,7 @@ def analyze_isa(
             )
         )
     else:
-        attr_res = run_tool([readelf.path, "-A", str(elf_path)], timeout=timeout)
+        attr_res = run_tool([readelf.path, "-A", resolved_path], timeout=timeout)
         if attr_res.ok:
             parsed_attrs = parse_readelf_arch_attributes(attr_res.stdout)
             declared = {
@@ -155,7 +156,7 @@ def analyze_isa(
             )
         )
     else:
-        dis_res = run_tool([objdump.path, "-d", str(elf_path)], timeout=timeout)
+        dis_res = run_tool([objdump.path, "-d", resolved_path], timeout=timeout)
         if dis_res.ok:
             parsed_dis = parse_disassembly(dis_res.stdout)
             observed = {

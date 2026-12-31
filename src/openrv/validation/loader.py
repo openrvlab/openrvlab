@@ -133,6 +133,9 @@ def validate_profile_schema(profile: Any, source: str) -> Diagnostic | None:
     return None
 
 
+_MAX_PROFILE_BYTES = 1 * 1024 * 1024  # 1 MiB ceiling for JSON target profiles
+
+
 def load_profile(profile_ref: str) -> tuple[dict[str, Any] | None, str | None, Diagnostic | None]:
     """Load a target profile by built-in name or JSON file path.
 
@@ -175,9 +178,25 @@ def load_profile(profile_ref: str) -> tuple[dict[str, Any] | None, str | None, D
         )
 
     try:
+        file_size = ref_path.stat().st_size
+        if file_size > _MAX_PROFILE_BYTES:
+            return None, str(ref_path), Diagnostic(
+                level="error",
+                code="invalid_profile",
+                message=(
+                    f"Target profile '{ref_path}' exceeds maximum supported size "
+                    f"({file_size} bytes > {_MAX_PROFILE_BYTES} bytes)."
+                ),
+            )
         raw_text = ref_path.read_text(encoding="utf-8")
         profile = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
+    except UnicodeDecodeError as exc:
+        return None, str(ref_path), Diagnostic(
+            level="error",
+            code="invalid_profile",
+            message=f"Target profile '{ref_path}' is not valid UTF-8 text: {exc}",
+        )
+    except (json.JSONDecodeError, RecursionError) as exc:
         return None, str(ref_path), Diagnostic(
             level="error",
             code="invalid_profile",

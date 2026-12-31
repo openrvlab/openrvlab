@@ -460,15 +460,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _extract_passthrough_args(raw_argv: list[str]) -> tuple[list[str], list[str]]:
+    """Split trailing `-- <args>...` only for commands supporting passthrough target args."""
+    if "--" not in raw_argv:
+        return raw_argv, []
+    sep_idx = raw_argv.index("--")
+    prefix = raw_argv[:sep_idx]
+    cmd_tokens: list[str] = []
+    skip_next = False
+    value_opts = {"--warmup", "--runs", "--runner", "--timeout", "--mode", "--format"}
+    for tok in prefix:
+        if skip_next:
+            skip_next = False
+            continue
+        if tok in value_opts:
+            skip_next = True
+            continue
+        if tok.startswith("-"):
+            continue
+        cmd_tokens.append(tok)
+    if cmd_tokens and cmd_tokens[0] == "bench" and len(cmd_tokens) >= 2:
+        return prefix, raw_argv[sep_idx + 1 :]
+    if (
+        len(cmd_tokens) >= 3
+        and cmd_tokens[0] == "runtime"
+        and cmd_tokens[1] in ("profile", "diff")
+    ):
+        return prefix, raw_argv[sep_idx + 1 :]
+    return raw_argv, []
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI main entry point returning an explicit POSIX exit code."""
     parser = build_parser()
     raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
-    passthrough_args: list[str] = []
-    if "--" in raw_argv:
-        sep_idx = raw_argv.index("--")
-        passthrough_args = raw_argv[sep_idx + 1 :]
-        raw_argv = raw_argv[:sep_idx]
+    raw_argv, passthrough_args = _extract_passthrough_args(raw_argv)
     try:
         args = parser.parse_args(raw_argv)
     except SystemExit as exc:
@@ -569,11 +595,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 import json as _json
 
                 if envelope.get("status") == STATUS_ERROR:
-                    sys.stderr.write(format_text(envelope) + "\n")
-                    return EXIT_ERROR
+                    err_record = {
+                        "schema_version": envelope.get("schema_version"),
+                        "command": envelope.get("command"),
+                        "status": envelope.get("status"),
+                        "input": envelope.get("input"),
+                        "diagnostics": envelope.get("diagnostics") or [],
+                    }
+                    sys.stderr.write(
+                        _json.dumps(err_record, ensure_ascii=False, allow_nan=False) + "\n"
+                    )
+                    return _exit_code_for_status(str(envelope.get("status", STATUS_ERROR)))
                 for entry in (envelope.get("data") or {}).get("trace") or []:
-                    sys.stdout.write(_json.dumps(entry) + "\n")
-                return EXIT_SUCCESS
+                    sys.stdout.write(
+                        _json.dumps(entry, ensure_ascii=False, allow_nan=False) + "\n"
+                    )
+                return _exit_code_for_status(str(envelope.get("status", STATUS_SUCCESS)))
             if args.trace and args.output_format == "text":
                 for entry in (envelope.get("data") or {}).get("trace") or []:
                     deltas = ", ".join(

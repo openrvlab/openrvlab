@@ -48,7 +48,8 @@ def test_format_html_compare_inspect_isa_bench_and_escaping() -> None:
                     "file_size_bytes": {"baseline": 1000, "candidate": 1200, "delta": 200}
                 },
                 "counts_deltas": {
-                    "symbol_count": {"baseline": 10, "candidate": 12, "delta": 2}
+                    "symbols": {"baseline": 10, "candidate": 12, "delta": 2},
+                    "relocations": {"baseline": 0, "candidate": 1, "delta": 1},
                 },
                 "section_diff": {
                     "added": [".custom<sec>"],

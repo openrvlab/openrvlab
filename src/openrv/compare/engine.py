@@ -60,6 +60,9 @@ def _set_diff(a: list[str] | set[str], b: list[str] | set[str]) -> dict[str, lis
     }
 
 
+_MAX_REPORT_BYTES = 64 * 1024 * 1024  # 64 MiB ceiling for saved JSON reports
+
+
 def load_report(path: str | Path) -> tuple[dict[str, Any] | None, Diagnostic | None]:
     """Load and validate a saved `rvkit` v1.0 JSON report envelope."""
     report_path = Path(path)
@@ -78,12 +81,29 @@ def load_report(path: str | Path) -> tuple[dict[str, Any] | None, Diagnostic | N
         )
 
     try:
+        file_size = report_path.stat().st_size
+        if file_size > _MAX_REPORT_BYTES:
+            return None, Diagnostic(
+                level="error",
+                code="invalid_report",
+                message=(
+                    f"Report file '{report_path}' exceeds maximum supported size "
+                    f"({file_size} bytes > {_MAX_REPORT_BYTES} bytes)."
+                ),
+            )
         raw_text = report_path.read_text(encoding="utf-8")
     except PermissionError:
         return None, Diagnostic(
             level="error",
             code="permission_denied",
             message=f"Permission denied reading report file: {report_path}",
+        )
+    except UnicodeDecodeError as exc:
+        return None, Diagnostic(
+            level="error",
+            code="invalid_json",
+            message=f"Report file '{report_path}' is not valid UTF-8 text: {exc}",
+            hint="Ensure the file was generated with `--format json`.",
         )
     except OSError as exc:
         return None, Diagnostic(
@@ -94,7 +114,7 @@ def load_report(path: str | Path) -> tuple[dict[str, Any] | None, Diagnostic | N
 
     try:
         payload = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         return None, Diagnostic(
             level="error",
             code="invalid_json",
