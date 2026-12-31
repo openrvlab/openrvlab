@@ -113,8 +113,10 @@ class ValidateExplorerState:
         self.results: list[dict[str, Any]] = list(results)
         self.strict: bool = strict
         self.failed_only: bool = False
+        self.active_pane: str = "profiles"
         self.selected_index: int = 0
         self.scroll_offset: int = 0
+        self.breakdown_scroll: int = 0
         self._recompute_results()
 
     def _recompute_results(self) -> None:
@@ -151,10 +153,14 @@ class ValidateExplorerState:
         self.selected_index = max(0, min(len(rows) - 1, self.selected_index))
         return rows[self.selected_index]
 
+    def toggle_pane(self) -> None:
+        self.active_pane = "breakdown" if self.active_pane == "profiles" else "profiles"
+
     def toggle_failed_only(self) -> None:
         self.failed_only = not self.failed_only
         self.selected_index = 0
         self.scroll_offset = 0
+        self.breakdown_scroll = 0
 
     def toggle_strict(self) -> None:
         self.strict = not self.strict
@@ -163,16 +169,26 @@ class ValidateExplorerState:
         if not rows:
             self.selected_index = 0
             self.scroll_offset = 0
+            self.breakdown_scroll = 0
         elif self.selected_index >= len(rows):
             self.selected_index = len(rows) - 1
+            self.breakdown_scroll = 0
 
-    def move_selection(self, delta: int, visible_rows: int = 18) -> None:
+    def move_selection(self, delta: int, visible_rows: int = 18, *, breakdown_total: int = 0) -> None:
+        if self.active_pane == "breakdown":
+            max_scroll = max(0, breakdown_total - max(1, visible_rows))
+            self.breakdown_scroll = max(0, min(max_scroll, self.breakdown_scroll + delta))
+            return
         rows = self.visible_results
         if not rows:
             self.selected_index = 0
             self.scroll_offset = 0
+            self.breakdown_scroll = 0
             return
-        self.selected_index = max(0, min(len(rows) - 1, self.selected_index + delta))
+        new_idx = max(0, min(len(rows) - 1, self.selected_index + delta))
+        if new_idx != self.selected_index:
+            self.selected_index = new_idx
+            self.breakdown_scroll = 0
         if visible_rows > 0:
             if self.selected_index < self.scroll_offset:
                 self.scroll_offset = self.selected_index
@@ -236,13 +252,13 @@ def _render_screen(
     attr_pass: int,
     attr_fail: int,
     attr_warn: int,
-) -> int:
+) -> tuple[int, int, int]:
     stdscr.erase()
     height, width = stdscr.getmaxyx()
     if height < 6 or width < 32:
         stdscr.addnstr(0, 0, "Resize terminal larger to view compatibility explorer (q to quit).", max(1, width - 1))
         stdscr.refresh()
-        return 1
+        return 1, 1, 0
 
     max_w = max(1, width - 1)
     filename = Path(state.elf_path).name
@@ -263,7 +279,12 @@ def _render_screen(
         if rows_avail <= 0 or col_w <= 4:
             return 1
         visible = state.visible_results
-        stdscr.addnstr(top, left, f"Board Profiles ({len(visible)}/{len(state.results)})", col_w, curses_mod.A_BOLD | attr_accent)
+        header_attr = (
+            curses_mod.A_BOLD | attr_accent
+            if state.active_pane == "profiles"
+            else curses_mod.A_BOLD
+        )
+        stdscr.addnstr(top, left, f"Board Profiles ({len(visible)}/{len(state.results)})", col_w, header_attr)
         list_rows = max(1, rows_avail - 1)
         if not visible:
             stdscr.addnstr(top + 1, left, "(no matching profiles)", col_w)
@@ -278,27 +299,44 @@ def _render_screen(
             is_sel = idx == state.selected_index
             prefix = ">" if is_sel else " "
             line = f"{prefix} {row['name']:<20} {badge:<4} [{row['tier']}]"
-            if is_sel:
+            if is_sel and state.active_pane == "profiles":
                 attr = curses_mod.A_REVERSE | curses_mod.A_BOLD
+            elif is_sel:
+                attr = curses_mod.A_BOLD | attr_accent
             else:
                 attr = attr_pass if not row["failed"] else attr_fail
             stdscr.addnstr(y, left, line, col_w, attr)
         return list_rows
 
-    def _draw_breakdown(top: int, left: int, rows_avail: int, col_w: int) -> None:
+    def _draw_breakdown(top: int, left: int, rows_avail: int, col_w: int) -> tuple[int, int]:
         if rows_avail <= 0 or col_w <= 4:
-            return
-        stdscr.addnstr(top, left, "Rule Breakdown", col_w, curses_mod.A_BOLD | attr_accent)
+            return 1, 0
+        all_lines = state.format_breakdown_lines(col_w)
+        list_rows = max(1, rows_avail - 1)
+        max_scroll = max(0, len(all_lines) - list_rows)
+        state.breakdown_scroll = max(0, min(state.breakdown_scroll, max_scroll))
+        start = state.breakdown_scroll
+        end = min(len(all_lines), start + list_rows)
+        header_attr = (
+            curses_mod.A_BOLD | attr_accent
+            if state.active_pane == "breakdown"
+            else curses_mod.A_BOLD
+        )
+        range_note = f" ({start + 1}-{end}/{len(all_lines)})" if len(all_lines) > list_rows else ""
+        stdscr.addnstr(top, left, f"Rule Breakdown{range_note}", col_w, header_attr)
         style_map = {
             "pass": attr_pass,
             "fail": attr_fail,
             "warn": attr_warn,
             "normal": curses_mod.A_NORMAL,
         }
-        for idx, (text, style) in enumerate(state.format_breakdown_lines(col_w)[: max(0, rows_avail - 1)]):
+        for idx, (text, style) in enumerate(all_lines[start:end]):
             stdscr.addnstr(top + 1 + idx, left, text, col_w, style_map.get(style, curses_mod.A_NORMAL))
+        return list_rows, len(all_lines)
 
     visible_profile_rows = 1
+    visible_breakdown_rows = 1
+    breakdown_total = 0
     if body_height > 0:
         if width >= 92:
             left_w = max(38, min(42, int(width * 0.40)))
@@ -310,17 +348,17 @@ def _render_screen(
                     stdscr.addch(y, left_w + 1, ord("|"))
                 except curses_mod.error:
                     pass
-            _draw_breakdown(body_top, right_left, body_height, right_w)
+            visible_breakdown_rows, breakdown_total = _draw_breakdown(body_top, right_left, body_height, right_w)
         else:
             prof_rows = max(4, body_height // 2)
             det_rows = max(0, body_height - prof_rows)
             visible_profile_rows = _draw_profiles(body_top, 0, prof_rows, max_w)
-            _draw_breakdown(body_top + prof_rows, 0, det_rows, max_w)
+            visible_breakdown_rows, breakdown_total = _draw_breakdown(body_top + prof_rows, 0, det_rows, max_w)
 
-    controls = "↑/↓ Select board  ·  f Toggle failed-only filter  ·  s Toggle strict mode  ·  q Quit"
+    controls = "Tab Switch pane  ·  ↑/↓ Scroll  ·  f Failed only  ·  s Strict  ·  q Quit"
     stdscr.addnstr(height - 1, 0, controls, max_w, curses_mod.A_REVERSE)
     stdscr.refresh()
-    return visible_profile_rows
+    return visible_profile_rows, visible_breakdown_rows, breakdown_total
 
 
 def run_interactive_validate(
@@ -394,23 +432,26 @@ def run_interactive_validate(
             pass
 
         while True:
-            visible_rows = _render_screen(
+            visible_prof, visible_brk, brk_total = _render_screen(
                 stdscr, curses, state, attr_accent, attr_pass, attr_fail, attr_warn
             )
+            active_rows = visible_brk if state.active_pane == "breakdown" else visible_prof
             try:
                 key = stdscr.getch()
             except KeyboardInterrupt:
                 break
             if key in (ord("q"), ord("Q"), 27):
                 break
-            if key in (curses.KEY_UP, ord("k")):
-                state.move_selection(-1, visible_rows=visible_rows)
+            if key in (ord("\t"), 9):
+                state.toggle_pane()
+            elif key in (curses.KEY_UP, ord("k")):
+                state.move_selection(-1, visible_rows=active_rows, breakdown_total=brk_total)
             elif key in (curses.KEY_DOWN, ord("j")):
-                state.move_selection(1, visible_rows=visible_rows)
+                state.move_selection(1, visible_rows=active_rows, breakdown_total=brk_total)
             elif key == curses.KEY_PPAGE:
-                state.move_selection(-max(1, visible_rows), visible_rows=visible_rows)
+                state.move_selection(-max(1, active_rows), visible_rows=active_rows, breakdown_total=brk_total)
             elif key == curses.KEY_NPAGE:
-                state.move_selection(max(1, visible_rows), visible_rows=visible_rows)
+                state.move_selection(max(1, active_rows), visible_rows=active_rows, breakdown_total=brk_total)
             elif key in (ord("f"), ord("F")):
                 state.toggle_failed_only()
             elif key in (ord("s"), ord("S")):

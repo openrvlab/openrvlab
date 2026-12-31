@@ -144,9 +144,23 @@ def test_multi_profile_state_tiers_filtering_and_strict_toggle() -> None:
     state.move_selection(vf2_idx, visible_rows=8)
     assert state.selected_row is not None
     assert state.selected_row["name"] == "visionfive2"
-    breakdown = "\n".join(text for text, _style in state.format_breakdown_lines(70))
+    breakdown_lines = state.format_breakdown_lines(70)
+    breakdown = "\n".join(text for text, _style in breakdown_lines)
     assert "ext.disallowed.v" in breakdown
     assert "Hint:" in breakdown
+
+    # Tab into right pane and verify independent scrolling + reset when board changes.
+    assert state.active_pane == "profiles"
+    state.toggle_pane()
+    assert state.active_pane == "breakdown"
+    state.move_selection(5, visible_rows=4, breakdown_total=len(breakdown_lines))
+    assert state.breakdown_scroll == 5
+    state.move_selection(100, visible_rows=4, breakdown_total=len(breakdown_lines))
+    assert state.breakdown_scroll == max(0, len(breakdown_lines) - 4)
+    state.toggle_pane()
+    assert state.active_pane == "profiles"
+    state.move_selection(1, visible_rows=8)
+    assert state.breakdown_scroll == 0
 
     # Toggle back to all profiles and verify strict mode catches unknown/not_checked.
     state.toggle_failed_only()
