@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "name": "milkv-pioneer",
+  "description": "Provisional Milk-V Pioneer Box (Sophgo SG2042 / 64x C920, RV64GC, draft XTheadVector 0.7.1, lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "zicsr", "zifencei"],
+    "disallowed_extensions": ["v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional target profile for Milk-V Pioneer Box (Sophgo SG2042 / 64x XuanTie C920). Disallows ratified RVV 1.0 ('v') because C920 implements draft XTheadVector 0.7.1, which is binary-incompatible with ratified RVV 1.0. Physical OpenRV Lab board validation is pending; confirm actual silicon extensions via /proc/cpuinfo. Passing this profile does not guarantee execution on a physical CPU."
+}

@@ -8,15 +8,28 @@ from openrv.validation.loader import list_builtin_profiles, load_profile
 
 def test_list_builtin_profiles() -> None:
     profiles = list_builtin_profiles()
-    assert "rv64gc" in profiles
-    assert "rv32imac" in profiles
-    assert "rv64gcv" in profiles
-    assert "rv64gc_zba_zbb" in profiles
-    assert "orange-pi-rv2" in profiles
-    assert "qemu-riscv64-virt" in profiles
-    assert "banana-pi-f3" in profiles
-    assert "visionfive2" in profiles
-    assert "rva23-baseline" in profiles
+    expected = {
+        "banana-pi-f3",
+        "canmv-k230",
+        "esp32-c6",
+        "hifive-premier-p550",
+        "licheepi-4a",
+        "milkv-jupiter",
+        "milkv-jupiter2",
+        "milkv-mars",
+        "milkv-pioneer",
+        "orange-pi-rv2",
+        "qemu-riscv64-virt",
+        "rp2350-rv32",
+        "rv32imac",
+        "rv64gc",
+        "rv64gc_zba_zbb",
+        "rv64gcv",
+        "rva23-baseline",
+        "visionfive2",
+    }
+    assert expected == set(profiles)
+    assert len(profiles) == 18
 
 
 def test_load_builtin_profile_rv64gc() -> None:
@@ -113,16 +126,63 @@ def test_load_builtin_profile_rva23_baseline() -> None:
     assert "h" not in profile["expectations"]["required_extensions"]
 
 
+def test_load_all_new_released_board_profiles() -> None:
+    specs = {
+        "milkv-jupiter2": ("ELF64", "lp64d", {"v", "h", "zba", "zbb", "zbs"}, set()),
+        "milkv-jupiter": ("ELF64", "lp64d", {"v", "zba", "zbb", "zbs"}, set()),
+        "hifive-premier-p550": ("ELF64", "lp64d", {"zba", "zbb"}, {"v"}),
+        "milkv-mars": ("ELF64", "lp64d", {"zba", "zbb"}, {"v"}),
+        "licheepi-4a": ("ELF64", "lp64d", {"i", "m", "a", "f", "d", "c"}, {"v"}),
+        "milkv-pioneer": ("ELF64", "lp64d", {"i", "m", "a", "f", "d", "c"}, {"v"}),
+        "canmv-k230": ("ELF64", "lp64d", {"i", "m", "a", "f", "d", "c", "v"}, set()),
+        "esp32-c6": ("ELF32", "ilp32", {"i", "m", "a", "c"}, {"f", "d", "v"}),
+        "rp2350-rv32": (
+            "ELF32",
+            "ilp32",
+            {"i", "m", "a", "c", "zba", "zbb", "zbs", "zbkb", "zcb"},
+            {"f", "d", "v"},
+        ),
+    }
+    for name, (elf_class, abi, req_sub, dis_sub) in specs.items():
+        profile, source, err = load_profile(name)
+        assert err is None, f"{name} failed schema validation: {err}"
+        assert source == f"builtin:{name}"
+        assert profile is not None
+        assert profile["schema_version"] == "1.0"
+        assert profile["name"] == name
+        assert "provisional" in (profile.get("description") or "").lower()
+        exp = profile["expectations"]
+        assert exp["elf_class"] == elf_class
+        assert exp["machine"] == "RISC-V"
+        assert exp["endianness"] == "little"
+        assert exp["abi"] == abi
+        assert req_sub.issubset(set(exp["required_extensions"]))
+        assert dis_sub.issubset(set(exp.get("disallowed_extensions") or []))
+
+
 def test_list_builtin_profile_details() -> None:
     from openrv.validation.loader import list_builtin_profile_details
 
     details = list_builtin_profile_details()
     names = [d["name"] for d in details]
-    assert "orange-pi-rv2" in names
-    assert "qemu-riscv64-virt" in names
-    assert "banana-pi-f3" in names
-    assert "visionfive2" in names
-    assert "rva23-baseline" in names
+    assert len(names) == 18
+    for expected in (
+        "orange-pi-rv2",
+        "qemu-riscv64-virt",
+        "banana-pi-f3",
+        "visionfive2",
+        "rva23-baseline",
+        "milkv-jupiter2",
+        "milkv-jupiter",
+        "hifive-premier-p550",
+        "milkv-mars",
+        "licheepi-4a",
+        "milkv-pioneer",
+        "canmv-k230",
+        "esp32-c6",
+        "rp2350-rv32",
+    ):
+        assert expected in names
     assert all(d["source"].startswith("builtin:") for d in details)
     assert all(d["description"] for d in details)
 
