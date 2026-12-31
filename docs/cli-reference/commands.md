@@ -31,13 +31,17 @@ rvkit doctor
 
 > **Stream routing:** `--format json` always writes the JSON envelope (including error envelopes) to `stdout`. `--format text`, `--format summary`, and `--format html` write error envelopes (`status: "error"`) to `stderr`. `--format jsonl` (`runtime step`) writes trace lines to `stdout` and a JSONL error record to `stderr` on error.
 
+> **Interactive `curses` TUIs (non-TTY / CI safety):** Six commands provide stdlib `curses` interactive views (`rvkit build -i/--interactive`, and `-i/--interactive/--tui` on `inspect`, `isa`, `validate`, `runtime step`, and `compiler matrix`). Every TUI checks `curses` availability and `stdin`/`stdout` TTY status, exiting cleanly with code `2` (`interactive_unavailable`, no traceback) in non-TTY/CI environments, and rejects `--interactive` alongside `--format json` (and `--format html` on `compiler matrix`) with exit `2` (`invalid_cli_flags`).
+
 ## `rvkit inspect`
 
 Inspect ELF headers, section table, program headers (segments), symbols, relocations, and size summaries.
 
 ```bash
-rvkit inspect <file.elf> [--format text|json]
+rvkit inspect <file.elf> [-i|--interactive|--tui] [--format text|json]
 ```
+
+- `-i`, `--interactive`, `--tui` — launch the 6-tab stdlib `curses` ELF section and symbol browser (`[1] Header` · `[2] Sections` · `[3] Program Headers` · `[4] Notes / Build ID` · `[5] DWARF / Producer` · `[6] Symbols`; highlights stripped/absent `.symtab`/`.debug_info`, `/` searches rows, `q` quits). Reuses the `inspect` report without re-running `readelf` inside `curses`. Cannot be combined with `--format json`.
 
 **Reported fields:**
 - Backend tool name, path, flavor (`gnu`/`llvm`), and version.
@@ -54,8 +58,10 @@ rvkit inspect <file.elf> [--format text|json]
 Report declared RISC-V ELF architecture attributes **strictly separately** from statically observed disassembly usage.
 
 ```bash
-rvkit isa <file.elf> [--format text|json]
+rvkit isa <file.elf> [-i|--interactive|--tui] [--format text|json]
 ```
+
+- `-i`, `--interactive`, `--tui` — launch the stdlib `curses` disassembly and extension explorer (`All`, `RVV`, `C (Compressed)`, `F / D (Float)`, `Zba / Zbb (Bitmanip)`, `Branches / Loads / Stores`, `Anomalies`; `Tab` switches panes, `/` filters by mnemonic, `q` quits). Reuses the `isa` report without re-running `objdump` inside `curses`. Cannot be combined with `--format json`.
 
 **Sections reported:**
 - **`declared_attributes`**: parsed from `.riscv.attributes` (`Tag_RISCV_arch`, `Tag_RISCV_stack_align`, `Tag_RISCV_unaligned_access`) via `readelf -A`, including structured RVV 1.0 metadata (`vector_attributes`: `v`, `zve*`, `zvl*`, `min_vlen_bits`) and vendor/draft extensions (`vendor_extensions`, `vendor_vector_extensions`, `draft_rvv_0p7_detected`, distinguishing `XTheadVector` draft RVV 0.7.1 from ratified RVV 1.0).
@@ -70,12 +76,15 @@ OpenRV Lab never merges these two sections into a single unqualified "supported 
 
 ## `rvkit validate`
 
-Validate a RISC-V ELF binary against a built-in or custom JSON target profile, or list bundled profiles with `--list-profiles`.
+Validate a RISC-V ELF binary against a built-in or custom JSON target profile, list bundled profiles with `--list-profiles`, or explore compatibility across all 26 profiles interactively with `-i`.
 
 ```bash
 rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format text|json|summary]
+rvkit validate <file.elf> -i|--interactive|--tui [--strict]
 rvkit validate --list-profiles [--format text|json|summary]
 ```
+
+- `-i`, `--interactive`, `--tui` — launch the stdlib `curses` multi-board compatibility explorer evaluating all 26 built-in profiles in one `readelf`/`objdump` pass (`--profile` is optional when `-i` is used; `Tab` switches between the profile list and scrollable rule breakdown, `f` toggles failed-only filter, `s` toggles `--strict`, `q` quits). Cannot be combined with `--format json`.
 
 **Built-in profiles (26):**
 
@@ -174,7 +183,7 @@ rvkit build [source] [--profile <name-or-path.json>] [-o <output.elf>] [--toolch
 - `--static` — pass `-static` to the compiler/linker.
 - `--nostdlib` — pass `-nostdlib` for freestanding `_start()` sources (avoids duplicate `_start` / missing `main` linker errors with `Scrt1.o`).
 - `--validate` / `--no-validate` — run strict profile validation on the output ELF (default: `--validate`).
-- `-i`, `--interactive` — launch the stdlib `curses` interactive build wizard (requires a TTY; returns exit `2` in non-TTY environments).
+- `-i`, `--interactive` — launch the stdlib `curses` interactive build wizard (profile picker across all 26 profiles, toolchain availability, `-O0`/`-O2`/`-O3`/`-Os`, `-g`, `-static`, `-nostdlib` auto-detect for custom `_start()` sources, post-build `--strict` toggle, and live command preview; requires a TTY, returns exit `2` in non-TTY environments). Note: `rvkit build` accepts `-i` / `--interactive` (not `--tui`).
 - `--timeout SEC` — compilation and validation timeout in seconds (default: `60.0`).
 
 ## `rvkit compiler`
@@ -183,11 +192,13 @@ Detect installed toolchains, run profile-driven builds with automatic `isa` + `v
 
 ```bash
 rvkit compiler detect [--format text|json]
-rvkit compiler build <source.c> --toolchain {gcc,clang} --profile <name-or-path> [-O|--opt-level O2] [-g] [-o|--output out.elf] [--timeout SEC] [--format text|json|summary]
-rvkit compiler matrix <source.c> --profiles rv64gc,rv64gcv [--toolchains gcc,clang] [-O|--opt-level O2] [-g] [--output-dir DIR] [--timeout SEC] [--baseline rv64gc] [--fail-on-regression] [--format text|json|summary|html]
+rvkit compiler build <source.c> --toolchain {gcc,clang} --profile <name-or-path> [-O|--opt-level O2] [-g] [--nostdlib] [-o|--output out.elf] [--timeout SEC] [--format text|json|summary]
+rvkit compiler matrix <source.c> [--profiles rv64gc,rv64gcv] [--toolchains gcc,clang] [-O|--opt-level O2] [-g] [--nostdlib|--no-nostdlib] [--output-dir DIR] [--timeout SEC] [--baseline rv64gc] [--fail-on-regression] [-i|--interactive|--tui] [--format text|json|summary|html]
 ```
 
-Note: `compiler build` and `compiler matrix` link hosted executables (so C sources must define `main()`); for freestanding `_start()` sources, use `rvkit build --nostdlib`. `--format html` writes self-contained HTML to `stdout` (redirect with `> matrix.html`). Matrix regression gating supports `--max-code-size-regression-pct`, `--max-compile-time-regression-pct`, and `--max-vset-increase` (vector config `vset*` instruction count).
+- `--nostdlib` links freestanding `_start()` sources without `Scrt1.o`/libc (auto-detected when omitted in `compiler matrix -i`).
+- `-i`, `--interactive`, `--tui` (`compiler matrix`) — launch the stdlib `curses` checkbox matrix builder (all 26 profiles, `gcc`/`clang` availability, `-O0`/`-O2`/`-O3`/`-Os`, `-nostdlib`, live command preview) and pairwise diff viewer (`.text`, `rvv_density`, `vset*`, wrapped diagnostics & hints; `Space` toggle, `Enter` run/inspect diff, `b` back, `q` quit). `--profiles` is optional when `-i` is used; cannot be combined with `--format json` or `--format html` (exit `2`).
+- `--format html` writes self-contained HTML to `stdout` (redirect with `> matrix.html`). Matrix regression gating supports `--max-code-size-regression-pct`, `--max-compile-time-regression-pct`, and `--max-vset-increase` (vector config `vset*` instruction count).
 
 ## `rvkit runtime` *(experimental)*
 
@@ -200,7 +211,7 @@ rvkit runtime diff <binary> [--mode auto|native|emulated] [--timeout SEC] [--for
 ```
 
 - `--profile` enables simulated extension gating (halts with `profile_extension_disallowed` and a simulated `SIGILL` message if the binary executes an extension disallowed by the profile, e.g., RVV on `visionfive2`). No cycle counts or Linux syscall emulation.
-- `-i` / `--interactive` / `--tui` launches the stdlib `curses` interactive step debugger TUI (requires a TTY; cannot be combined with `--format json`).
+- `-i` / `--interactive` / `--tui` launches the stdlib `curses` interactive step debugger TUI with step-forward (`n`/`Space`/`→`), exact step-back undo (`b`/`←`), run-to-halt (`r`), changed-register highlighting, and simulated trap banner (`--profile` extension gating supported; requires a TTY, cannot be combined with `--format json`).
 - `static_disassembly` counts instructions stored in the binary (code size); `dynamic_native` reads hardware counters via `perf stat`; `dynamic_emulated` counts QEMU translated blocks/traced lines and does **not** reflect silicon performance.
 
 ## `rvkit doctor`

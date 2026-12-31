@@ -4,7 +4,7 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Dependencies: Python stdlib only](https://img.shields.io/badge/deps-0%20third--party%20(stdlib)-brightgreen.svg)](pyproject.toml)
-[![Tests: 333 passing](https://img.shields.io/badge/tests-333%20passing-brightgreen.svg)](#running-tests)
+[![Tests: 367 passing](https://img.shields.io/badge/tests-367%20passing-brightgreen.svg)](#running-tests)
 [![Profiles: 26 built-in](https://img.shields.io/badge/board%20profiles-26%20built--in-informational.svg)](#26-built-in-board-and-isa-profiles)
 [![JSON Schema: 1.0](https://img.shields.io/badge/schema__version-1.0-orange.svg)](docs/architecture/json-schema.md)
 
@@ -15,7 +15,7 @@
 ## Why OpenRV Lab?
 
 1. **Five strictly separated evidence layers under one `schema_version: "1.0"` JSON contract** — never conflates (1) declared ELF metadata (`.riscv.attributes`, DWARF `DW_AT_producer`, `.comment`, ELF notes), (2) static disassembly observations, (3) simulated step interpretation *(experimental)*, (4) emulated execution (`qemu-riscv64`), and (5) native physical hardware measurements (`perf stat` / Cloud-V CI).
-2. **Profile-driven build & live stepping built in** — `rvkit build --profile` (with an optional stdlib `curses` wizard `-i` and `--nostdlib` freestanding `_start()` guidance) compiles with exact `-march`/`-mabi` flags and runs `rvkit validate --strict` immediately, while `rvkit runtime step --profile` *(experimental)* lets you step RV64I/M+C binaries in a `curses` TUI with simulated extension-gating traps.
+2. **Interactive `curses` suite & profile-driven builds** — six stdlib `curses` TUIs (`build`, `inspect`, `isa`, `validate`, `runtime step`, `compiler matrix`) work right over SSH with zero browser/X11 dependencies, including `--nostdlib` freestanding `_start()` auto-detection, live `rvkit validate --strict`, and simulated extension-gating traps.
 3. **Zero bloat, safe execution, real hardware CI** — pure Python standard library (`dependencies = []`), `shell=False` subprocess arrays with timeouts, ANSI-free JSON, offline HTML comparison matrices, and native Cloud-V self-hosted GitHub Actions CI on physical RISC-V boards.
 
 ---
@@ -56,16 +56,31 @@ rvkit compiler matrix tests/fixtures/hosted_axpy_main.c \
 
 ---
 
+## Interactive Terminal Suite (Zero-Dependency `curses` TUIs)
+
+All six interactive explorers run on Python's stdlib `curses` module — **zero third-party dependencies, no browser or X11 required**, and safe directly over SSH onto physical RISC-V boards. In non-TTY or CI environments they fail cleanly with exit `2` (never crashing with a traceback), and `--format json` (`schema_version: "1.0"`) remains completely unchanged.
+
+| Command | Flags | Interactive Feature |
+| :--- | :--- | :--- |
+| `rvkit build <src> -i` | `-i`, `--interactive` | Profile picker, `-nostdlib` auto-detect, live command preview |
+| `rvkit inspect <elf> -i` | `-i`, `--interactive`, `--tui` | 6-tab ELF/DWARF/symbol browser (highlights stripped sections) |
+| `rvkit isa <elf> -i` | `-i`, `--interactive`, `--tui` | Disassembly explorer with extension filters (`RVV`, `C`, `Zba/Zbb`, anomalies) |
+| `rvkit validate <elf> -i` | `-i`, `--interactive`, `--tui` | 26-board compatibility matrix (`PASS`/`FAIL`) with scrollable rule breakdown |
+| `rvkit runtime step <elf> -i` | `-i`, `--interactive`, `--tui` | *[experimental]* Step-forward/back debugger with live register deltas & simulated traps |
+| `rvkit compiler matrix <src> -i` | `-i`, `--interactive`, `--tui` | Checkbox matrix builder + pairwise diff viewer (`.text`, `rvv_density`, `vset*`) |
+
+---
+
 ## Command Overview (`rvkit 0.5.0`)
 
 | Command | Purpose | Formats |
 | --- | --- | --- |
-| `rvkit inspect <elf>` | Headers, ABI/flags, sections, segments, symbols, relocations, `.comment`, DWARF `DW_AT_producer`, ELF notes, linker hints | `text`, `json` |
-| `rvkit isa <elf>` | Strictly separates declared `.riscv.attributes` (RVV 1.0 & draft `XTheadVector` 0.7.1) from static disassembly counts & hints | `text`, `json` |
-| `rvkit validate <elf> --profile <p>` | Checks ELF/ISA/ABI/tool rules with `--strict` CI gating (`--list-profiles` lists all 26 built-ins) | `text`, `json`, `summary` |
+| `rvkit inspect <elf>` | Headers, ABI/flags, sections, segments, symbols, relocations, `.comment`, DWARF `DW_AT_producer`, ELF notes, linker hints (`-i/--tui`) | `text`, `json` |
+| `rvkit isa <elf>` | Strictly separates declared `.riscv.attributes` (RVV 1.0 & draft `XTheadVector` 0.7.1) from static disassembly counts & hints (`-i/--tui`) | `text`, `json` |
+| `rvkit validate <elf> --profile <p>` | Checks ELF/ISA/ABI/tool rules with `--strict` CI gating (`--list-profiles` lists all 26 built-ins; `-i/--tui` checks all 26) | `text`, `json`, `summary` |
 | `rvkit compare <base.json> <cand.json>` | Deterministic diffs for `inspect`, `isa`, or `bench` JSON reports (offline HTML export included) | `text`, `json`, `summary`, `html` |
 | `rvkit build [src] --profile <p>` | Derives `-march`/`-mabi`, prints exact compiler `argv`, compiles (`shell=False`), runs `validate --strict`; `-i` launches `curses` wizard; `--nostdlib` for `_start()` | `text`, `json` |
-| `rvkit compiler {detect,build,matrix}` | Probes toolchains, runs profile-driven builds (`isa` + `validate --strict`), and builds/gates GCC vs. Clang matrices | `text`, `json`, `summary`, `html` |
+| `rvkit compiler {detect,build,matrix}` | Probes toolchains, runs profile-driven builds (`isa` + `validate --strict`), and builds/gates GCC vs. Clang matrices (`matrix -i/--tui`) | `text`, `json`, `summary`, `html` |
 | `rvkit bench <bin>` | Repeatable `shell=False` timing benchmarks (`min`/`median`/`mean`/`max`/`stdev`) with explicit `native` vs. `emulated` metadata | `text`, `json` |
 | `rvkit runtime {profile,step,diff}` | *[experimental]* `perf stat` / `qemu-riscv64` profiling wrappers, static-vs-dynamic diff, and RV64I/M+C step interpreter (`--profile`, `-i/--tui`) | `text`, `json`, `jsonl`, `summary` |
 | `rvkit doctor` | Diagnoses host OS/Python, capability readiness, tool paths/versions, and copy-paste install hints | `text`, `json`, `summary` |
@@ -138,7 +153,7 @@ Explore ready-to-run artifacts without writing boilerplate:
 ## Running Tests
 
 ```bash
-.venv/bin/pytest -q          # 333 passed (zero third-party runtime deps)
+.venv/bin/pytest -q          # 367 passed (zero third-party runtime deps)
 ```
 
 Capture a reproducible host, emulator, or board snapshot (saved to gitignored `./validation-reports/` and indexed in `./validation-reports/INDEX.md`):
