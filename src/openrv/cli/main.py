@@ -11,6 +11,7 @@ from typing import Any
 from openrv import __version__
 from openrv.bench.runner import run_bench
 from openrv.binary.inspector import inspect_elf
+from openrv.elf.tui import run_interactive_inspect
 from openrv.compare.engine import compare_reports
 from openrv.compiler.builder import (
     ALLOWED_BUILD_OPT_LEVELS,
@@ -94,6 +95,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Inspect ELF headers, sections, segments, symbols, relocations, and sizes.",
     )
     inspect_p.add_argument("file", help="Path to the ELF binary to inspect.")
+    inspect_p.add_argument(
+        "-i",
+        "--interactive",
+        "--tui",
+        dest="interactive",
+        action="store_true",
+        default=False,
+        help="Launch the stdlib curses interactive ELF section and symbol browser (requires a TTY).",
+    )
     inspect_p.add_argument(
         "--format",
         dest="output_format",
@@ -655,6 +665,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     search_path = os.environ.get("PATH", "")
 
     if args.command == "inspect":
+        if args.interactive:
+            if args.output_format == "json":
+                err_env = build_envelope(
+                    command="inspect",
+                    input_path=args.file,
+                    status=STATUS_ERROR,
+                    data={"interactive": True},
+                    diagnostics=[
+                        Diagnostic(
+                            level="error",
+                            code="invalid_cli_flags",
+                            message="--interactive/--tui cannot be combined with --format json.",
+                            hint="Remove --format json to launch the TUI, or omit --interactive for JSON output.",
+                        )
+                    ],
+                )
+                sys.stderr.write(format_text(err_env) + "\n")
+                return EXIT_ERROR
+            if not (sys.stdin.isatty() and sys.stdout.isatty()):
+                err_env = run_interactive_inspect(args.file, {})
+                sys.stderr.write(format_text(err_env) + "\n")
+                return EXIT_ERROR
+            insp_report = inspect_elf(args.file, search_path=search_path)
+            if insp_report.get("status") == STATUS_ERROR:
+                sys.stderr.write(format_text(insp_report) + "\n")
+                return EXIT_ERROR
+            tui_env = run_interactive_inspect(args.file, insp_report)
+            if tui_env.get("status") == STATUS_ERROR:
+                sys.stderr.write(format_text(tui_env) + "\n")
+                return EXIT_ERROR
+            return EXIT_SUCCESS
         envelope = inspect_elf(args.file, search_path=search_path)
     elif args.command == "isa":
         if args.interactive:
