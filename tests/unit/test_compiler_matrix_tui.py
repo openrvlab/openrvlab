@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from openrv.compiler.matrix_tui import MatrixTuiState, run_interactive_matrix
-from openrv.compiler.runner import run_matrix
+from openrv.compiler.runner import _compile_failure_hint, run_matrix
 from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, STATUS_VALIDATION_FAILED
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
@@ -323,3 +323,17 @@ def test_run_matrix_nostdlib_on_dot_product() -> None:
         assert cell["compiled"] is True
         assert cell["validate_result"] == "pass"
         assert cell["metrics"]["code_size_bytes"] is not None
+
+
+def test_softfloat_libcall_hint_explains_missing_fpu_under_nostdlib() -> None:
+    stderr = (
+        "/usr/bin/riscv64-linux-gnu-ld.bfd: dot_product.c:(.text+0x26): "
+        "undefined reference to `__mulsf3'\n"
+    )
+    hint = _compile_failure_hint(stderr, nostdlib=True)
+    assert hint is not None
+    assert "__mulsf3" in hint
+    assert "F/D" in hint
+    assert "libgcc" in hint
+    assert "--nostdlib" in hint
+    assert _compile_failure_hint(stderr, nostdlib=False) is None
