@@ -43,6 +43,7 @@ from openrv.reporting.json_formatter import format_json
 from openrv.reporting.summary_formatter import format_summary
 from openrv.reporting.text_formatter import format_text
 from openrv.validation.loader import list_builtin_profile_details, list_builtin_profiles
+from openrv.validation.tui import run_interactive_validate
 from openrv.validation.validator import validate_elf
 
 
@@ -148,6 +149,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict",
         action="store_true",
         help="Fail validation (exit 1) if any rule evaluates to 'unknown' or 'not_checked'.",
+    )
+    validate_p.add_argument(
+        "-i",
+        "--interactive",
+        "--tui",
+        dest="interactive",
+        action="store_true",
+        default=False,
+        help="Launch the stdlib curses multi-board compatibility explorer across all 26 profiles (requires a TTY).",
     )
     validate_p.add_argument(
         "--format",
@@ -689,6 +699,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                 data={"profiles": profiles},
                 diagnostics=[],
             )
+        elif args.interactive:
+            if args.output_format == "json":
+                err_env = build_envelope(
+                    command="validate",
+                    input_path=args.file,
+                    status=STATUS_ERROR,
+                    data={"interactive": True},
+                    diagnostics=[
+                        Diagnostic(
+                            level="error",
+                            code="invalid_cli_flags",
+                            message="--interactive/--tui cannot be combined with --format json.",
+                            hint="Remove --format json to launch the TUI, or omit --interactive for JSON output.",
+                        )
+                    ],
+                )
+                sys.stderr.write(format_text(err_env) + "\n")
+                return EXIT_ERROR
+            if not args.file:
+                try:
+                    parser.error("the following argument is required for 'validate --interactive': file")
+                except SystemExit as exc:
+                    return exc.code if isinstance(exc.code, int) else EXIT_ERROR
+            tui_env = run_interactive_validate(
+                args.file,
+                strict=args.strict,
+                search_path=search_path,
+            )
+            if tui_env.get("status") == STATUS_ERROR:
+                sys.stderr.write(format_text(tui_env) + "\n")
+                return EXIT_ERROR
+            return EXIT_SUCCESS
         else:
             if not args.file or not args.profile:
                 try:

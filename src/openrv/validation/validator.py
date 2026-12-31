@@ -22,52 +22,38 @@ from openrv.validation.evaluator import VALIDATION_DISCLAIMER, evaluate_profile
 from openrv.validation.loader import load_profile
 
 
-def validate_elf(
+def collect_validation_evidence(
     path: str | Path,
-    profile_ref: str,
     *,
     search_path: str | None = None,
     timeout: float = 30.0,
-    strict: bool = False,
-) -> dict[str, Any]:
-    """Validate an ELF binary against a built-in or custom JSON target profile."""
-    input_str = str(path)
+) -> tuple[dict[str, Any] | None, list[Diagnostic], Diagnostic | None]:
+    """Collect ELF header, declared attributes, disassembly, and backend info once.
+
+    Reused by ``validate_elf()`` and the multi-board ``rvkit validate -i`` TUI
+    so evaluating all built-in profiles does not spawn ``readelf``/``objdump`` 26 times.
+    Returns ``(evidence, warnings, fatal_error_diagnostic)``.
+    """
     elf_path = Path(path)
     diagnostics: list[Diagnostic] = []
 
-    profile, profile_source, profile_err = load_profile(profile_ref)
-    if profile_err is not None or profile is None:
-        return build_envelope(
-            command="validate",
-            input_path=input_str,
-            status=STATUS_ERROR,
-            data={"profile": {"requested": profile_ref, "source": profile_source}},
-            diagnostics=[profile_err] if profile_err is not None else [],
-        )
-
     preview, err_diag = validate_elf_file(elf_path)
     if err_diag is not None or preview is None:
-        return build_envelope(
-            command="validate",
-            input_path=input_str,
-            status=STATUS_ERROR,
-            data={"profile": {"name": profile["name"], "source": profile_source}},
-            diagnostics=[err_diag] if err_diag is not None else [],
-        )
+        return None, diagnostics, err_diag
 
     readelf = discover_tool("readelf", search_path=search_path)
     objdump = discover_tool("objdump", search_path=search_path)
 
     if readelf is None and objdump is None:
-        return build_envelope(
-            command="validate",
-            input_path=input_str,
-            status=STATUS_ERROR,
-            data={"profile": {"name": profile["name"], "source": profile_source}},
-            diagnostics=[
-                missing_tool_diagnostic("readelf"),
-                missing_tool_diagnostic("objdump"),
-            ],
+        return (
+            {
+                "backend": {"readelf": None, "objdump": None},
+                "header": None,
+                "declared_attributes": None,
+                "observed_disassembly": None,
+            },
+            [missing_tool_diagnostic("readelf"), missing_tool_diagnostic("objdump")],
+            missing_tool_diagnostic("readelf"),
         )
 
     header: dict[str, Any] | None = None
@@ -92,25 +78,23 @@ def validate_elf(
         if hdr_res.ok:
             header = parse_readelf_header(hdr_res.stdout)
         else:
-            diagnostics.append(
-                Diagnostic(
-                    level="error",
-                    code="backend_error",
-                    message=f"'{readelf.name} -h' failed: {hdr_res.error or hdr_res.stderr.strip()}",
-                )
+            err = Diagnostic(
+                level="error",
+                code="backend_error",
+                message=f"'{readelf.name} -h' failed: {hdr_res.error or hdr_res.stderr.strip()}",
             )
-            return build_envelope(
-                command="validate",
-                input_path=input_str,
-                status=STATUS_ERROR,
-                data={
-                    "profile": {"name": profile["name"], "source": profile_source},
+            return (
+                {
                     "backend": {
                         "readelf": readelf.to_dict(),
                         "objdump": objdump.to_dict() if objdump else None,
                     },
+                    "header": None,
+                    "declared_attributes": None,
+                    "observed_disassembly": None,
                 },
-                diagnostics=diagnostics,
+                [err],
+                err,
             )
 
         attr_res = run_tool([readelf.path, "-A", resolved_path], timeout=timeout)
@@ -162,11 +146,59 @@ def validate_elf(
         "readelf": readelf.to_dict() if readelf is not None else None,
         "objdump": objdump.to_dict() if objdump is not None else None,
     }
+    return (
+        {
+            "backend": backends_dict,
+            "header": header,
+            "declared_attributes": declared_attributes,
+            "observed_disassembly": observed_disassembly,
+        },
+        diagnostics,
+        None,
+    )
+
+
+def validate_elf(
+    path: str | Path,
+    profile_ref: str,
+    *,
+    search_path: str | None = None,
+    timeout: float = 30.0,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Validate an ELF binary against a built-in or custom JSON target profile."""
+    input_str = str(path)
+    profile, profile_source, profile_err = load_profile(profile_ref)
+    if profile_err is not None or profile is None:
+        return build_envelope(
+            command="validate",
+            input_path=input_str,
+            status=STATUS_ERROR,
+            data={"profile": {"requested": profile_ref, "source": profile_source}},
+            diagnostics=[profile_err] if profile_err is not None else [],
+        )
+
+    evidence, diagnostics, fatal_err = collect_validation_evidence(
+        path, search_path=search_path, timeout=timeout
+    )
+    if fatal_err is not None or evidence is None:
+        data_err: dict[str, Any] = {"profile": {"name": profile["name"], "source": profile_source}}
+        if evidence is not None and "backend" in evidence:
+            data_err["backend"] = evidence["backend"]
+        return build_envelope(
+            command="validate",
+            input_path=input_str,
+            status=STATUS_ERROR,
+            data=data_err,
+            diagnostics=diagnostics if diagnostics else ([fatal_err] if fatal_err is not None else []),
+        )
+
+    backends_dict = evidence["backend"]
     checks, summary = evaluate_profile(
         profile,
-        header=header,
-        declared_attributes=declared_attributes,
-        observed_disassembly=observed_disassembly,
+        header=evidence["header"],
+        declared_attributes=evidence["declared_attributes"],
+        observed_disassembly=evidence["observed_disassembly"],
         backends=backends_dict,
     )
 
