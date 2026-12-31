@@ -13,6 +13,7 @@ from openrv.compiler.builder import (
     build_with_profile,
     preview_build_command,
     run_interactive_build,
+    source_defines_custom_start,
 )
 from openrv.core.models import EXIT_ERROR, EXIT_SUCCESS, EXIT_VALIDATION_FAILED, STATUS_ERROR, STATUS_SUCCESS
 from openrv.validation.loader import load_profile
@@ -197,3 +198,50 @@ def test_build_interactive_non_tty_guard_and_errors(
     err_bad = capsys.readouterr().err
     assert rc_bad_prof == EXIT_ERROR
     assert "profile_not_found" in err_bad
+
+
+def test_nostdlib_detection_build_and_linker_hint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert source_defines_custom_start(FIXTURES / "vector_add.c") is True
+    assert source_defines_custom_start(FIXTURES / "sample.c") is True
+    main_c = tmp_path / "main.c"
+    main_c.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+    assert source_defines_custom_start(main_c) is False
+
+    prof, _, err = load_profile("banana-pi-f3")
+    assert err is None and prof is not None
+    argv, cmd = preview_build_command(
+        source=str(FIXTURES / "vector_add.c"),
+        profile=prof,
+        toolchain="gcc",
+        nostdlib=True,
+        search_path="",
+    )
+    assert "-nostdlib" in argv and "-nostdlib" in cmd
+
+    if not shutil.which("riscv64-linux-gnu-gcc"):
+        pytest.skip("riscv64-linux-gnu-gcc not installed")
+
+    # Without --nostdlib, vector_add.c fails linking with an actionable --nostdlib hint.
+    rc_fail = main(["build", str(FIXTURES / "vector_add.c"), "--profile", "banana-pi-f3"])
+    fail_out = capsys.readouterr().out
+    assert rc_fail == EXIT_VALIDATION_FAILED
+    assert "--nostdlib" in fail_out
+
+    # With --nostdlib, both vector_add.c (banana-pi-f3) and sample.c (visionfive2) pass strict validation.
+    va_elf = tmp_path / "va.elf"
+    rc_va = main(
+        ["build", str(FIXTURES / "vector_add.c"), "--profile", "banana-pi-f3", "--nostdlib", "-o", str(va_elf)]
+    )
+    va_out = capsys.readouterr().out
+    assert rc_va == EXIT_SUCCESS
+    assert "-nostdlib" in va_out
+    assert "pass (strict)" in va_out
+
+    sample_elf = tmp_path / "sample_vf2.elf"
+    rc_s = main(
+        ["build", str(FIXTURES / "sample.c"), "--profile", "visionfive2", "--nostdlib", "-o", str(sample_elf)]
+    )
+    capsys.readouterr()
+    assert rc_s == EXIT_SUCCESS

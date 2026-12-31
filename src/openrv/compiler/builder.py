@@ -8,6 +8,7 @@ on the generated ELF.
 
 from __future__ import annotations
 
+import re
 import shlex
 import sys
 import tempfile
@@ -32,6 +33,41 @@ from openrv.validation.validator import validate_elf
 
 ALLOWED_BUILD_OPT_LEVELS: tuple[str, ...] = ("O0", "O2", "O3", "Os")
 ALLOWED_TOOLCHAINS: tuple[str, ...] = ("gcc", "clang")
+_START_DEF_RE = re.compile(r"\b_start\s*\(")
+_MAIN_DEF_RE = re.compile(r"\bmain\s*\(")
+_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+
+
+def source_defines_custom_start(source_path: str | Path) -> bool:
+    """Return True if a small C source appears to define ``_start()`` without ``main()``."""
+    path = Path(source_path)
+    if not path.is_file():
+        return False
+    try:
+        if path.stat().st_size > 256 * 1024:
+            return False
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    stripped = _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", text))
+    return bool(_START_DEF_RE.search(stripped)) and not bool(_MAIN_DEF_RE.search(stripped))
+
+
+def _compile_failure_hint(stderr: str, *, nostdlib: bool) -> str | None:
+    if not stderr:
+        return None
+    if "multiple definition of" in stderr and "_start" in stderr:
+        return (
+            "This source defines its own _start entry point (bare-metal/freestanding). "
+            "Re-run with --nostdlib to link without Scrt1.o/libc."
+        )
+    if "undefined reference to" in stderr and "`main'" in stderr and not nostdlib:
+        return (
+            "No main() function was found during linking. Define main(), pass --nostdlib "
+            "if the source defines _start, or compile an object file with -c."
+        )
+    return None
 
 
 def format_command_line(argv: list[str]) -> str:
@@ -48,6 +84,7 @@ def preview_build_command(
     opt_level: str = "O2",
     debug: bool = False,
     static: bool = False,
+    nostdlib: bool = False,
     search_path: str | None = None,
 ) -> tuple[list[str], str]:
     """Build the preview compiler argv and display command string without executing."""
@@ -60,6 +97,8 @@ def preview_build_command(
     flags = derive_compiler_flags(profile, toolchain=toolchain, opt_level=opt_level, debug=debug)
     if static:
         flags.append("-static")
+    if nostdlib:
+        flags.append("-nostdlib")
     src_display = source.strip() or "<source.c>"
     out_display = (
         output_path.strip()
@@ -79,6 +118,7 @@ def build_with_profile(
     opt_level: str = "O2",
     debug: bool = False,
     static: bool = False,
+    nostdlib: bool = False,
     validate: bool = True,
     search_path: str | None = None,
     timeout: float = 60.0,
@@ -166,6 +206,8 @@ def build_with_profile(
         )
     if static:
         flags.append("-static")
+    if nostdlib:
+        flags.append("-nostdlib")
 
     elf_class = (profile.get("expectations") or {}).get("elf_class")
     compiler_path, requested_name = _resolve_compiler(
@@ -225,6 +267,7 @@ def build_with_profile(
             "command_line": cmd_line,
             "output_path": str(out_elf) if output_path is not None else None,
             "static": static,
+            "nostdlib": nostdlib,
             "validate_enabled": validate,
             "returncode": res.returncode,
             "stdout": res.stdout,
@@ -238,11 +281,13 @@ def build_with_profile(
         diagnostics: list[Diagnostic] = []
         if not res.ok:
             detail = res.error or res.stderr.strip() or f"exit code {res.returncode}"
+            hint = _compile_failure_hint(res.stderr, nostdlib=nostdlib) if not res.timed_out else None
             diagnostics.append(
                 Diagnostic(
                     level="error",
                     code="compile_timeout" if res.timed_out else "compile_failed",
                     message=f"Compilation failed with '{requested_name}': {detail}",
+                    hint=hint,
                 )
             )
             return build_envelope(
@@ -362,6 +407,7 @@ def run_interactive_build(
     initial_opt_level: str = "O2",
     initial_debug: bool = False,
     initial_static: bool = False,
+    initial_nostdlib: bool = False,
     initial_validate: bool = True,
     search_path: str | None = None,
     timeout: float = 60.0,
@@ -408,6 +454,9 @@ def run_interactive_build(
     if initial_profile and initial_profile in profile_names:
         prof_idx = profile_names.index(initial_profile)
 
+    auto_nostdlib = initial_nostdlib or (
+        bool(initial_source) and source_defines_custom_start(initial_source)
+    )
     state: dict[str, Any] = {
         "source": initial_source,
         "output": initial_output,
@@ -416,6 +465,7 @@ def run_interactive_build(
         "opt_idx": ALLOWED_BUILD_OPT_LEVELS.index(initial_opt_level) if initial_opt_level in ALLOWED_BUILD_OPT_LEVELS else 1,
         "debug": initial_debug,
         "static": initial_static,
+        "nostdlib": auto_nostdlib,
         "validate": initial_validate,
     }
 
@@ -482,7 +532,7 @@ def run_interactive_build(
             pass
         stdscr.keypad(True)
         cursor = 0
-        item_count = 9
+        item_count = 10
 
         while True:
             prof_name = profile_names[int(state["prof_idx"])]
@@ -502,20 +552,22 @@ def run_interactive_build(
                         opt_level=opt,
                         debug=bool(state["debug"]),
                         static=bool(state["static"]),
+                        nostdlib=bool(state["nostdlib"]),
                         search_path=search_path,
                     )
                 except ValueError as exc:
                     preview = f"(invalid flags: {exc})"
 
             rows = [
-                f"Source file:       {state['source'] or '(press Enter to set)'}",
-                f"Output file:       {state['output'] or '(auto / temporary)'}",
-                f"Target profile:    {prof_name}  ({len(profile_details)} built-in; Enter=browse)",
-                f"Toolchain:         {tc} [{tc_tag}]",
-                f"Optimization:      -{opt}",
-                f"Debug info (-g):   [{'x' if state['debug'] else ' '}]",
-                f"Static (-static):  [{'x' if state['static'] else ' '}]",
-                f"Validate (strict): [{'x' if state['validate'] else ' '}]",
+                f"Source file:            {state['source'] or '(press Enter to set)'}",
+                f"Output file:            {state['output'] or '(auto / temporary)'}",
+                f"Target profile:         {prof_name}  ({len(profile_details)} built-in; Enter=browse)",
+                f"Toolchain:              {tc} [{tc_tag}]",
+                f"Optimization:           -{opt}",
+                f"Debug info (-g):        [{'x' if state['debug'] else ' '}]",
+                f"Static (-static):       [{'x' if state['static'] else ' '}]",
+                f"Bare-metal (-nostdlib): [{'x' if state['nostdlib'] else ' '}]",
+                f"Validate (strict):      [{'x' if state['validate'] else ' '}]",
                 "[ Run Build ]",
             ]
 
@@ -555,10 +607,15 @@ def run_interactive_build(
                 elif cursor == 6:
                     state["static"] = not bool(state["static"])
                 elif cursor == 7:
+                    state["nostdlib"] = not bool(state["nostdlib"])
+                elif cursor == 8:
                     state["validate"] = not bool(state["validate"])
             elif key in (10, 13, curses.KEY_ENTER, ord(" ")):
                 if cursor == 0:
-                    state["source"] = _prompt_text(stdscr, "Source file", str(state["source"]))
+                    new_src = _prompt_text(stdscr, "Source file", str(state["source"]))
+                    if new_src != state["source"]:
+                        state["source"] = new_src
+                        state["nostdlib"] = source_defines_custom_start(new_src)
                 elif cursor == 1:
                     state["output"] = _prompt_text(stdscr, "Output ELF (blank for temp)", str(state["output"]))
                 elif cursor == 2:
@@ -572,12 +629,16 @@ def run_interactive_build(
                 elif cursor == 6:
                     state["static"] = not bool(state["static"])
                 elif cursor == 7:
-                    state["validate"] = not bool(state["validate"])
+                    state["nostdlib"] = not bool(state["nostdlib"])
                 elif cursor == 8:
+                    state["validate"] = not bool(state["validate"])
+                elif cursor == 9:
                     if not str(state["source"]).strip():
-                        state["source"] = _prompt_text(stdscr, "Source file required", "")
-                        if not str(state["source"]).strip():
+                        new_src = _prompt_text(stdscr, "Source file required", "")
+                        if not new_src.strip():
                             continue
+                        state["source"] = new_src
+                        state["nostdlib"] = source_defines_custom_start(new_src)
                     return True
 
     try:
@@ -599,6 +660,7 @@ def run_interactive_build(
         opt_level=ALLOWED_BUILD_OPT_LEVELS[int(state["opt_idx"])],
         debug=bool(state["debug"]),
         static=bool(state["static"]),
+        nostdlib=bool(state["nostdlib"]),
         validate=bool(state["validate"]),
         search_path=search_path,
         timeout=timeout,

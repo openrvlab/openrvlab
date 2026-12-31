@@ -255,6 +255,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Pass -static to the compiler/linker.",
     )
     build_p.add_argument(
+        "--nostdlib",
+        action="store_true",
+        default=False,
+        help="Pass -nostdlib for freestanding/_start sources (links without Scrt1.o/libc).",
+    )
+    build_p.add_argument(
         "--validate",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -649,6 +655,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 initial_opt_level=args.opt_level,
                 initial_debug=args.debug,
                 initial_static=args.static,
+                initial_nostdlib=args.nostdlib,
                 initial_validate=args.validate,
                 search_path=search_path,
                 timeout=args.timeout,
@@ -673,6 +680,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 opt_level=args.opt_level,
                 debug=args.debug,
                 static=args.static,
+                nostdlib=args.nostdlib,
                 validate=args.validate,
                 search_path=search_path,
                 timeout=args.timeout,
