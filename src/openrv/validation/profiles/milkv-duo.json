@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "status": "provisional",
+  "name": "milkv-duo",
+  "description": "Provisional Milk-V Duo / Duo 256M (Cvitek CV1800B, RV64GC, lp64d) target profile.",
+  "expectations": {
+    "elf_class": "ELF64",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "lp64d",
+    "required_base_isa": "rv64i",
+    "required_extensions": ["i", "m", "a", "f", "d", "c", "zicsr", "zifencei"],
+    "disallowed_extensions": ["v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional target profile for Milk-V Duo / Duo 256M (Cvitek CV1800B / XuanTie C906 Linux core). Disallows ratified RVV 1.0 ('v'). Physical OpenRV Lab board validation is pending; confirm actual silicon extensions via /proc/cpuinfo. Passing this profile does not guarantee execution on a physical CPU."
+}
