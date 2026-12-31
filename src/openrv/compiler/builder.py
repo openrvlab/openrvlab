@@ -8,7 +8,6 @@ on the generated ELF.
 
 from __future__ import annotations
 
-import re
 import shlex
 import sys
 import tempfile
@@ -18,7 +17,12 @@ from typing import Any
 
 from openrv.compiler.detect import detect_toolchains
 from openrv.compiler.flags import derive_compiler_flags
-from openrv.compiler.runner import _install_hint, _resolve_compiler
+from openrv.compiler.runner import (
+    _compile_failure_hint,
+    _install_hint,
+    _resolve_compiler,
+    source_defines_custom_start,
+)
 from openrv.core.models import (
     STATUS_ERROR,
     STATUS_SUCCESS,
@@ -33,41 +37,6 @@ from openrv.validation.validator import validate_elf
 
 ALLOWED_BUILD_OPT_LEVELS: tuple[str, ...] = ("O0", "O2", "O3", "Os")
 ALLOWED_TOOLCHAINS: tuple[str, ...] = ("gcc", "clang")
-_START_DEF_RE = re.compile(r"\b_start\s*\(")
-_MAIN_DEF_RE = re.compile(r"\bmain\s*\(")
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
-
-
-def source_defines_custom_start(source_path: str | Path) -> bool:
-    """Return True if a small C source appears to define ``_start()`` without ``main()``."""
-    path = Path(source_path)
-    if not path.is_file():
-        return False
-    try:
-        if path.stat().st_size > 256 * 1024:
-            return False
-        text = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return False
-    stripped = _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", text))
-    return bool(_START_DEF_RE.search(stripped)) and not bool(_MAIN_DEF_RE.search(stripped))
-
-
-def _compile_failure_hint(stderr: str, *, nostdlib: bool) -> str | None:
-    if not stderr:
-        return None
-    if "multiple definition of" in stderr and "_start" in stderr:
-        return (
-            "This source defines its own _start entry point (bare-metal/freestanding). "
-            "Re-run with --nostdlib to link without Scrt1.o/libc."
-        )
-    if "undefined reference to" in stderr and "`main'" in stderr and not nostdlib:
-        return (
-            "No main() function was found during linking. Define main(), pass --nostdlib "
-            "if the source defines _start, or compile an object file with -c."
-        )
-    return None
 
 
 def format_command_line(argv: list[str]) -> str:

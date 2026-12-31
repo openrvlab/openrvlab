@@ -354,6 +354,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Include debug symbols (-g).",
     )
     comp_build.add_argument(
+        "--nostdlib",
+        action="store_true",
+        default=False,
+        help="Pass -nostdlib for freestanding/_start sources (links without Scrt1.o/libc).",
+    )
+    comp_build.add_argument(
         "--timeout",
         type=float,
         default=60.0,
@@ -395,6 +401,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="debug",
         help="Include debug symbols (-g).",
+    )
+    comp_matrix.add_argument(
+        "--nostdlib",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Pass -nostdlib for freestanding/_start sources (auto-detected in --interactive mode when omitted).",
     )
     comp_matrix.add_argument(
         "--output-dir",
@@ -748,6 +760,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 output_path=args.output_path,
                 opt_level=args.opt_level,
                 debug=args.debug,
+                nostdlib=args.nostdlib,
                 search_path=search_path,
                 timeout=args.timeout,
             )
@@ -778,6 +791,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     toolchains=initial_toolchains,
                     opt_level=args.opt_level,
                     debug=args.debug,
+                    nostdlib=args.nostdlib,
                     output_dir=args.output_dir,
                     baseline=args.baseline,
                     fail_on_regression=args.fail_on_regression,
@@ -814,6 +828,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 toolchains=args.toolchains.split(","),
                 opt_level=args.opt_level,
                 debug=args.debug,
+                nostdlib=bool(args.nostdlib),
                 output_dir=args.output_dir,
                 baseline=args.baseline,
                 fail_on_regression=args.fail_on_regression,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,9 +11,12 @@ from unittest.mock import patch
 import pytest
 
 from openrv.compiler.matrix_tui import MatrixTuiState, run_interactive_matrix
+from openrv.compiler.runner import run_matrix
 from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, STATUS_VALIDATION_FAILED
 
-FIXTURE_SRC = Path(__file__).resolve().parent.parent / "fixtures" / "hosted_axpy_main.c"
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+FIXTURE_SRC = FIXTURES / "hosted_axpy_main.c"
+DOT_PRODUCT_SRC = FIXTURES / "dot_product.c"
 
 
 @pytest.mark.parametrize("flag", ["-i", "--interactive", "--tui"])
@@ -225,3 +229,97 @@ def test_matrix_tui_state_results_and_pairwise_diff_formatting() -> None:
     assert state.view == "results"
     state.go_back()
     assert state.view == "builder"
+
+
+def test_matrix_tui_auto_detects_nostdlib_and_wraps_diagnostics() -> None:
+    freestanding = MatrixTuiState(
+        str(DOT_PRODUCT_SRC),
+        initial_profiles=["banana-pi-f3"],
+        initial_toolchains=["gcc"],
+    )
+    assert freestanding.nostdlib_auto_detected is True
+    assert freestanding.nostdlib is True
+    assert "--nostdlib" in freestanding.preview_command()
+
+    flag_idx = freestanding.builder_items.index(("flag", "nostdlib"))
+    freestanding.builder_cursor = flag_idx
+    freestanding.toggle_current()
+    assert freestanding.nostdlib is False
+    assert "--nostdlib" not in freestanding.preview_command()
+
+    hosted = MatrixTuiState(str(FIXTURE_SRC))
+    assert hosted.nostdlib_auto_detected is False
+    assert hosted.nostdlib is False
+
+    err_env = {
+        "status": STATUS_VALIDATION_FAILED,
+        "data": {
+            "subcommand": "matrix",
+            "baseline": {"requested": "banana-pi-f3", "resolved_id": "gcc-banana-pi-f3", "resolved_profile": "banana-pi-f3"},
+            "cells": [
+                {
+                    "id": "gcc-banana-pi-f3",
+                    "toolchain": "gcc",
+                    "profile": "banana-pi-f3",
+                    "status": STATUS_VALIDATION_FAILED,
+                    "compiled": False,
+                    "elapsed_ms": 50.0,
+                    "validate_result": None,
+                    "derived_flags": ["-march=rv64gcv", "-mabi=lp64d", "-O2"],
+                    "metrics": {},
+                    "diagnostics": [
+                        {
+                            "level": "error",
+                            "code": "compile_failed",
+                            "message": (
+                                "Compilation failed with 'riscv64-linux-gnu-gcc': "
+                                "multiple definition of `_start'; undefined reference to `main'\n"
+                                "collect2: error: ld returned 1 exit status"
+                            ),
+                            "hint": "Re-run with --nostdlib to link without Scrt1.o/libc.",
+                        }
+                    ],
+                }
+            ],
+            "baseline_deltas": [],
+        },
+    }
+    freestanding.load_results([("O2", err_env)])
+    wrapped = freestanding.wrap_diff_lines(55)
+    assert all(len(line) <= 55 for line in wrapped)
+    joined = "\n".join(wrapped)
+    assert "multiple definition" in joined
+    assert "collect2: error" in joined
+    assert "Hint: Re-run with --nostdlib" in joined
+
+
+@pytest.mark.skipif(
+    shutil.which("riscv64-linux-gnu-gcc") is None,
+    reason="riscv64-linux-gnu-gcc not installed",
+)
+def test_run_matrix_nostdlib_on_dot_product() -> None:
+    fail_env = run_matrix(
+        DOT_PRODUCT_SRC,
+        profiles=["banana-pi-f3"],
+        toolchains=["gcc"],
+        opt_level="-O2",
+        nostdlib=False,
+    )
+    assert fail_env["status"] == STATUS_VALIDATION_FAILED
+    fail_diag = fail_env["data"]["cells"][0]["diagnostics"][0]
+    assert fail_diag["code"] == "compile_failed"
+    assert "--nostdlib" in (fail_diag.get("hint") or "")
+
+    ok_env = run_matrix(
+        DOT_PRODUCT_SRC,
+        profiles=["banana-pi-f3", "rv64gcv"],
+        toolchains=["gcc"],
+        opt_level="-O3",
+        nostdlib=True,
+        baseline="banana-pi-f3",
+    )
+    assert ok_env["status"] == STATUS_SUCCESS, ok_env
+    for cell in ok_env["data"]["cells"]:
+        assert cell["compiled"] is True
+        assert cell["validate_result"] == "pass"
+        assert cell["metrics"]["code_size_bytes"] is not None

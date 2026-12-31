@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import shlex
 import sys
+import textwrap
 from typing import Any
 
 from openrv.compiler.builder import ALLOWED_BUILD_OPT_LEVELS, ALLOWED_TOOLCHAINS
-from openrv.compiler.runner import _resolve_compiler, run_matrix
+from openrv.compiler.runner import _resolve_compiler, run_matrix, source_defines_custom_start
 from openrv.core.models import STATUS_ERROR, STATUS_SUCCESS, Diagnostic, build_envelope
 from openrv.validation.loader import list_builtin_profile_details
 
@@ -69,6 +70,7 @@ class MatrixTuiState:
         toolchain_available: dict[str, bool] | None = None,
         baseline: str | None = None,
         debug: bool = False,
+        nostdlib: bool | None = None,
         fail_on_regression: bool = False,
     ) -> None:
         self.source = source
@@ -87,6 +89,8 @@ class MatrixTuiState:
         self.debug = debug
         self.fail_on_regression = fail_on_regression
         self.requested_baseline = baseline
+        self.nostdlib_auto_detected: bool = source_defines_custom_start(source)
+        self.nostdlib: bool = self.nostdlib_auto_detected if nostdlib is None else bool(nostdlib)
 
         if initial_profiles:
             chosen_profiles = [p.strip() for p in initial_profiles if p.strip()]
@@ -116,6 +120,7 @@ class MatrixTuiState:
         self.builder_items: list[tuple[str, str]] = (
             [("toolchain", tc) for tc in self.toolchains]
             + [("opt", opt) for opt in self.opt_levels]
+            + [("flag", "nostdlib")]
             + [("profile", str(p["name"])) for p in self.profile_details]
         )
         self.builder_cursor: int = 0
@@ -164,6 +169,8 @@ class MatrixTuiState:
             cmd = f"rvkit compiler matrix {src_q} --profiles {profs_q} --toolchains {tcs_q} -O {opt}"
             if self.debug:
                 cmd += " -g"
+            if self.nostdlib:
+                cmd += " --nostdlib"
             if base:
                 cmd += f" --baseline {shlex.quote(base)}"
             if self.fail_on_regression:
@@ -176,12 +183,18 @@ class MatrixTuiState:
             return value in self.selected_toolchains
         if kind == "opt":
             return value in self.selected_opt_levels
+        if kind == "flag" and value == "nostdlib":
+            return self.nostdlib
         return value in self.selected_profiles
 
     def toggle_current(self) -> None:
         if self.view != "builder" or not self.builder_items:
             return
         kind, value = self.builder_items[self.builder_cursor]
+        if kind == "flag" and value == "nostdlib":
+            self.nostdlib = not self.nostdlib
+            self.status_message = ""
+            return
         if kind == "toolchain":
             bucket = self.selected_toolchains
         elif kind == "opt":
@@ -333,7 +346,33 @@ class MatrixTuiState:
             lines.append("Diagnostics:")
             for diag in diags:
                 lines.append(f"  [{str(diag.get('level') or 'info').upper()}] {diag.get('code')}: {diag.get('message')}")
+                if diag.get("hint"):
+                    lines.append(f"  Hint: {diag.get('hint')}")
         return lines
+
+    def wrap_diff_lines(self, width: int, row_index: int | None = None) -> list[str]:
+        """Wrap diff lines to ``width`` columns so long diagnostics remain readable."""
+        wrap_w = max(20, width)
+        wrapped: list[str] = []
+        for raw_line in self.build_diff_lines(row_index):
+            if not raw_line:
+                wrapped.append("")
+                continue
+            for part in raw_line.splitlines() or [""]:
+                if not part:
+                    wrapped.append("")
+                    continue
+                wrapped.extend(
+                    textwrap.wrap(
+                        part,
+                        width=wrap_w,
+                        replace_whitespace=False,
+                        drop_whitespace=False,
+                        subsequent_indent="    ",
+                    )
+                    or [part]
+                )
+        return wrapped
 
     def go_back(self) -> None:
         if self.view == "diff":
@@ -387,6 +426,9 @@ def _render_builder(
             line = f"{checked} Toolchain: {value:<8} ({avail})"
         elif kind == "opt":
             line = f"{checked} Opt level: -{value}"
+        elif kind == "flag" and value == "nostdlib":
+            auto_note = " (auto: custom _start() detected)" if state.nostdlib_auto_detected else ""
+            line = f"{checked} Flag:      Bare-metal (-nostdlib){auto_note}"
         else:
             desc = profile_desc.get(value, "")
             line = f"{checked} Profile:   {value:<20} {desc}"
@@ -454,13 +496,13 @@ def _render_diff(
     stdscr.addnstr(0, 0, title, max_w, curses_mod.A_BOLD | attr_accent)
     stdscr.hline(1, 0, ord("-"), max_w)
 
-    lines = state.build_diff_lines()
+    lines = state.wrap_diff_lines(max_w)
     list_top = 2
     visible_rows = max(1, (height - 1) - list_top)
     max_scroll = max(0, len(lines) - visible_rows)
     state.diff_scroll = max(0, min(state.diff_scroll, max_scroll))
     for offset, line in enumerate(lines[state.diff_scroll : state.diff_scroll + visible_rows]):
-        attr = attr_warn if "[WARN]" in line or "[ERROR]" in line else curses_mod.A_NORMAL
+        attr = attr_warn if ("[WARN]" in line or "[ERROR]" in line or line.lstrip().startswith("Hint:")) else curses_mod.A_NORMAL
         stdscr.addnstr(list_top + offset, 0, line, max_w, attr)
     return visible_rows
 
@@ -472,6 +514,7 @@ def run_interactive_matrix(
     toolchains: list[str] | None = None,
     opt_level: str = "O2",
     debug: bool = False,
+    nostdlib: bool | None = None,
     output_dir: str | None = None,
     baseline: str | None = None,
     fail_on_regression: bool = False,
@@ -510,6 +553,7 @@ def run_interactive_matrix(
         toolchain_available=detect_matrix_toolchains(search_path=search_path),
         baseline=baseline,
         debug=debug,
+        nostdlib=nostdlib,
         fail_on_regression=fail_on_regression,
     )
 
@@ -532,6 +576,7 @@ def run_interactive_matrix(
                 toolchains=tcs,
                 opt_level=f"-{opt}",
                 debug=debug,
+                nostdlib=state.nostdlib,
                 output_dir=output_dir,
                 baseline=eff_base,
                 fail_on_regression=fail_on_regression,
