@@ -19,6 +19,7 @@ from openrv.compiler.builder import (
     run_interactive_build,
 )
 from openrv.compiler.detect import detect_toolchains
+from openrv.compiler.matrix_tui import run_interactive_matrix
 from openrv.compiler.runner import build_source, run_matrix
 from openrv.runtime.diff import diff_static_dynamic
 from openrv.runtime.interpreter import step_elf
@@ -373,8 +374,9 @@ def build_parser() -> argparse.ArgumentParser:
     comp_matrix.add_argument("source", help="Path to the source file to compile.")
     comp_matrix.add_argument(
         "--profiles",
-        required=True,
-        help="Comma-separated list of target profiles (e.g. rv64gc,rv64gcv).",
+        required=False,
+        default=None,
+        help="Comma-separated list of target profiles (e.g. rv64gc,rv64gcv; optional with --interactive).",
     )
     comp_matrix.add_argument(
         "--toolchains",
@@ -435,6 +437,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=60.0,
         help="Per-build timeout in seconds (default: 60.0).",
+    )
+    comp_matrix.add_argument(
+        "-i",
+        "--interactive",
+        "--tui",
+        dest="interactive",
+        action="store_true",
+        default=False,
+        help="Launch the stdlib curses interactive matrix builder and diff viewer (requires a TTY).",
     )
     comp_matrix.add_argument(
         "--format",
@@ -741,6 +752,62 @@ def main(argv: Sequence[str] | None = None) -> int:
                 timeout=args.timeout,
             )
         elif args.compiler_command == "matrix":
+            if args.interactive:
+                if args.output_format in ("json", "html"):
+                    err_env = build_envelope(
+                        command="compiler",
+                        input_path=args.source,
+                        status=STATUS_ERROR,
+                        data={"subcommand": "matrix", "interactive": True},
+                        diagnostics=[
+                            Diagnostic(
+                                level="error",
+                                code="invalid_cli_flags",
+                                message="--interactive/--tui cannot be combined with --format json or --format html.",
+                                hint="Remove --format json/html to launch the TUI, or omit --interactive for structured output.",
+                            )
+                        ],
+                    )
+                    sys.stderr.write(format_text(err_env) + "\n")
+                    return EXIT_ERROR
+                initial_profiles = args.profiles.split(",") if args.profiles else None
+                initial_toolchains = args.toolchains.split(",") if args.toolchains else None
+                tui_env = run_interactive_matrix(
+                    args.source,
+                    profiles=initial_profiles,
+                    toolchains=initial_toolchains,
+                    opt_level=args.opt_level,
+                    debug=args.debug,
+                    output_dir=args.output_dir,
+                    baseline=args.baseline,
+                    fail_on_regression=args.fail_on_regression,
+                    max_code_size_regression_pct=args.max_code_size_regression_pct,
+                    max_compile_time_regression_pct=args.max_compile_time_regression_pct,
+                    max_vset_increase=args.max_vset_increase,
+                    search_path=search_path,
+                    timeout=args.timeout,
+                )
+                if tui_env.get("status") == STATUS_ERROR:
+                    sys.stderr.write(format_text(tui_env) + "\n")
+                    return EXIT_ERROR
+                return _exit_code_for_status(str(tui_env.get("status", STATUS_SUCCESS)))
+            if not args.profiles:
+                err_env = build_envelope(
+                    command="compiler",
+                    input_path=args.source,
+                    status=STATUS_ERROR,
+                    data={"subcommand": "matrix"},
+                    diagnostics=[
+                        Diagnostic(
+                            level="error",
+                            code="invalid_matrix",
+                            message="--profiles is required unless -i/--interactive/--tui is set.",
+                            hint="Pass e.g. --profiles rv64gc,rv64gcv or pass -i for the interactive builder.",
+                        )
+                    ],
+                )
+                _emit(err_env, args.output_format)
+                return EXIT_ERROR
             envelope = run_matrix(
                 args.source,
                 profiles=args.profiles.split(","),
