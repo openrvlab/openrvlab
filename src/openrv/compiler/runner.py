@@ -61,6 +61,13 @@ _START_DEF_RE = re.compile(r"\b_start\s*\(")
 _MAIN_DEF_RE = re.compile(r"\bmain\s*\(")
 _BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 _LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+_SOFTFLOAT_LIBCALL_RE = re.compile(
+    r"undefined reference to [`']"
+    r"(__(?:add|sub|mul|div|neg|eq|ne|lt|le|gt|ge|unord)(?:sf|df)[23]"
+    r"|__floatu?n?(?:si|di)(?:sf|df)"
+    r"|__fixu?n?(?:sf|df)(?:si|di)"
+    r"|__extendsfdf2|__truncdfsf2)[`']"
+)
 
 
 def source_defines_custom_start(source_path: str | Path) -> bool:
@@ -90,6 +97,15 @@ def _compile_failure_hint(stderr: str, *, nostdlib: bool) -> str | None:
         return (
             "No main() function was found during linking. Define main(), pass --nostdlib "
             "if the source defines _start, or compile an object file with -c."
+        )
+    softfloat_match = _SOFTFLOAT_LIBCALL_RE.search(stderr)
+    if softfloat_match is not None and nostdlib:
+        sym = softfloat_match.group(1)
+        return (
+            f"Target profile lacks hardware F/D floating point, so the compiler lowered float "
+            f"ops to soft-float helper '{sym}' (in libgcc), which --nostdlib omits. "
+            "Choose a profile with F/D (e.g. rv64gc, esp32-p4, ch32v307), use an integer-only "
+            "kernel (e.g. rv32_gpio_blink.c), or link with an RV32 soft-float libgcc."
         )
     return None
 
