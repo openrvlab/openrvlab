@@ -905,7 +905,7 @@ class RV64IMInterpreter:
 _MAX_ELF_BYTES = 64 * 1024 * 1024  # 64 MiB ceiling for experimental interpreter
 
 
-def step_elf(
+def load_elf_interpreter(
     elf_path: str | Path,
     *,
     max_steps: int = 100,
@@ -913,37 +913,31 @@ def step_elf(
     breakpoints: list[str] | None = None,
     watchpoints: list[str] | None = None,
     profile: str | dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
+) -> tuple[
+    tuple[RV64IMInterpreter, int, int, set[int], list[tuple[str, int, str]], dict[str, Any] | None] | None,
+    dict[str, Any] | None,
+]:
+    """Validate inputs/ELF and return ``((interp, entry, loaded_segments, bp_set, watch_specs, loaded_profile), error_envelope)``."""
     path_str = str(elf_path)
     path = Path(elf_path)
 
-    if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
+    def _err(code: str, message: str, hint: str | None = None) -> dict[str, Any]:
         return build_envelope(
             command="runtime",
             input_path=path_str,
             status=STATUS_ERROR,
             data={"subcommand": "step", "experimental": True},
-            diagnostics=[
-                Diagnostic(
-                    level="error",
-                    code="invalid_max_steps",
-                    message=f"max_steps must be a positive integer, got {max_steps!r}.",
-                )
-            ],
+            diagnostics=[Diagnostic(level="error", code=code, message=message, hint=hint)],
         )
+
+    if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
+        return None, _err("invalid_max_steps", f"max_steps must be a positive integer, got {max_steps!r}.")
 
     try:
         bp_set = {parse_addr(b) for b in (breakpoints or [])}
         watch_specs = [parse_watch_spec(w) for w in (watchpoints or [])]
     except ValueError as exc:
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[Diagnostic(level="error", code="invalid_debug_spec", message=str(exc))],
-        )
+        return None, _err("invalid_debug_spec", str(exc))
 
     loaded_profile: dict[str, Any] | None = None
     profile_source: str | None = None
@@ -956,7 +950,7 @@ def step_elf(
                     code="invalid_profile",
                     message=f"Failed to load target profile '{profile}'.",
                 )
-                return build_envelope(
+                return None, build_envelope(
                     command="runtime",
                     input_path=path_str,
                     status=STATUS_ERROR,
@@ -966,7 +960,7 @@ def step_elf(
         elif isinstance(profile, dict):
             profile_err = validate_profile_schema(profile, "inline")
             if profile_err is not None:
-                return build_envelope(
+                return None, build_envelope(
                     command="runtime",
                     input_path=path_str,
                     status=STATUS_ERROR,
@@ -976,105 +970,43 @@ def step_elf(
             loaded_profile = profile
             profile_source = "inline"
         else:
-            return build_envelope(
-                command="runtime",
-                input_path=path_str,
-                status=STATUS_ERROR,
-                data={"subcommand": "step", "experimental": True},
-                diagnostics=[
-                    Diagnostic(
-                        level="error",
-                        code="invalid_profile",
-                        message="Target profile must be a built-in name, file path, or profile dict.",
-                    )
-                ],
+            return None, _err(
+                "invalid_profile",
+                "Target profile must be a built-in name, file path, or profile dict.",
             )
 
     if not path.is_file():
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[
-                Diagnostic(level="error", code="file_not_found", message=f"ELF file not found: {path}")
-            ],
-        )
+        return None, _err("file_not_found", f"ELF file not found: {path}")
 
     file_size = path.stat().st_size
     if file_size > _MAX_ELF_BYTES:
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[
-                Diagnostic(
-                    level="error",
-                    code="unsupported_elf",
-                    message=f"ELF file exceeds interpreter limit ({file_size} bytes > {_MAX_ELF_BYTES} bytes).",
-                )
-            ],
+        return None, _err(
+            "unsupported_elf",
+            f"ELF file exceeds interpreter limit ({file_size} bytes > {_MAX_ELF_BYTES} bytes).",
         )
     raw = path.read_bytes()
     if len(raw) < 64 or raw[:4] != b"\x7fELF":
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[Diagnostic(level="error", code="not_an_elf", message="Input is not a valid ELF file.")],
-        )
+        return None, _err("not_an_elf", "Input is not a valid ELF file.")
 
     ei_class, ei_data = raw[4], raw[5]
     if ei_class != 2 or ei_data != 1:
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[
-                Diagnostic(
-                    level="error",
-                    code="unsupported_elf",
-                    message="Experimental interpreter supports little-endian ELF64 RISC-V only.",
-                )
-            ],
+        return None, _err(
+            "unsupported_elf",
+            "Experimental interpreter supports little-endian ELF64 RISC-V only.",
         )
 
     e_machine = struct.unpack_from("<H", raw, 18)[0]
     if e_machine != 243:  # EM_RISCV
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[
-                Diagnostic(
-                    level="error",
-                    code="unsupported_machine",
-                    message=f"Expected EM_RISCV (243), got {e_machine}.",
-                )
-            ],
-        )
+        return None, _err("unsupported_machine", f"Expected EM_RISCV (243), got {e_machine}.")
 
     e_entry = struct.unpack_from("<Q", raw, 24)[0]
     e_phoff = struct.unpack_from("<Q", raw, 32)[0]
     e_phentsize, e_phnum = struct.unpack_from("<HH", raw, 54)
 
     if e_phnum > 0 and e_phentsize < 56:
-        return build_envelope(
-            command="runtime",
-            input_path=path_str,
-            status=STATUS_ERROR,
-            data={"subcommand": "step", "experimental": True},
-            diagnostics=[
-                Diagnostic(
-                    level="error",
-                    code="unsupported_elf",
-                    message=f"Invalid ELF64 program header entry size: {e_phentsize} (expected >= 56).",
-                )
-            ],
+        return None, _err(
+            "unsupported_elf",
+            f"Invalid ELF64 program header entry size: {e_phentsize} (expected >= 56).",
         )
 
     interp = RV64IMInterpreter(
@@ -1091,24 +1023,48 @@ def step_elf(
         p_type, _p_flags, p_offset, p_vaddr, _p_paddr, p_filesz = struct.unpack_from("<IIQQQQ", raw, off)
         if p_type == 1 and p_filesz > 0:  # PT_LOAD
             if p_offset > len(raw) or p_offset + p_filesz > len(raw):
-                return build_envelope(
-                    command="runtime",
-                    input_path=path_str,
-                    status=STATUS_ERROR,
-                    data={"subcommand": "step", "experimental": True},
-                    diagnostics=[
-                        Diagnostic(
-                            level="error",
-                            code="unsupported_elf",
-                            message=(
-                                f"Malformed PT_LOAD segment {idx}: offset={p_offset} + filesz={p_filesz} "
-                                f"exceeds file size ({len(raw)})."
-                            ),
-                        )
-                    ],
+                return None, _err(
+                    "unsupported_elf",
+                    (
+                        f"Malformed PT_LOAD segment {idx}: offset={p_offset} + filesz={p_filesz} "
+                        f"exceeds file size ({len(raw)})."
+                    ),
                 )
             interp.load_bytes(p_vaddr, raw[p_offset : p_offset + p_filesz])
             loaded_segments += 1
+
+    return (interp, e_entry, loaded_segments, bp_set, watch_specs, loaded_profile), None
+
+
+def step_elf(
+    elf_path: str | Path,
+    *,
+    max_steps: int = 100,
+    sp_init: int = 0x7FFF0000,
+    breakpoints: list[str] | None = None,
+    watchpoints: list[str] | None = None,
+    profile: str | dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load PT_LOAD segments of a little-endian ELF64 RISC-V binary and step it."""
+    path_str = str(elf_path)
+    loaded, err_env = load_elf_interpreter(
+        elf_path,
+        max_steps=max_steps,
+        sp_init=sp_init,
+        breakpoints=breakpoints,
+        watchpoints=watchpoints,
+        profile=profile,
+    )
+    if err_env is not None or loaded is None:
+        return err_env or build_envelope(
+            command="runtime",
+            input_path=path_str,
+            status=STATUS_ERROR,
+            data={"subcommand": "step", "experimental": True},
+            diagnostics=[Diagnostic(level="error", code="unsupported_elf", message="Failed to load ELF.")],
+        )
+
+    interp, e_entry, loaded_segments, bp_set, watch_specs, loaded_profile = loaded
 
     result = interp.run(max_steps=max_steps, breakpoints=bp_set, watchpoints=watch_specs)
     diagnostics: list[Diagnostic] = []
