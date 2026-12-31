@@ -5,9 +5,10 @@ Structured commands support `--format text` (default) and `--format json`. Selec
 | Command | Supported `--format` values |
 | --- | --- |
 | `inspect`, `isa`, `bench`, `compiler detect`, `runtime profile` | `text`, `json` |
+| `build` | `text`, `json` |
 | `validate`, `compiler build`, `runtime diff`, `doctor` | `text`, `json`, `summary` |
 | `compare`, `compiler matrix` | `text`, `json`, `summary`, `html` |
-| `runtime step` | `text`, `json`, `jsonl` |
+| `runtime step` | `text`, `json`, `jsonl`, `summary` |
 
 ## Global options
 
@@ -76,20 +77,15 @@ rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format tex
 rvkit validate --list-profiles [--format text|json|summary]
 ```
 
-**Built-in profiles:**
-- `banana-pi-f3` — Banana Pi BPI-F3 (SpacemiT K1 / X60, RVA22, RVV 1.0, `lp64d`).
-- `orange-pi-rv2` — Provisional SpacemiT K1/X1-class 64-bit little-endian RISC-V (`lp64d`, `rv64i`, requires `GC` + `v`, `zba`, `zbb`); physical validation pending (#6).
-- `qemu-riscv64-virt` — Emulated QEMU `virt` machine baseline (`lp64d`, `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`).
-- `rv32imac` — 32-bit little-endian RISC-V, `ilp32` ABI, base `rv32i`, requires `i, m, a, c`, disallows `f, d, v`.
-- `rv64gc` — 64-bit little-endian RISC-V, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei`.
-- `rv64gc_zba_zbb` — 64-bit little-endian RISC-V with bitmanip, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, zicsr, zifencei, zba, zbb`.
-- `rv64gcv` — 64-bit little-endian RISC-V with RVV 1.0, `lp64d` ABI, base `rv64i`, requires `i, m, a, f, d, c, v, zicsr, zifencei`.
-- `rva23-baseline` — Conservative RVA23U64-class userspace baseline (`lp64d`, `rv64i`, requires `GCV` + `zba`, `zbb`, `zbs`; excludes supervisor-only hypervisor `h`).
-- `visionfive2` — StarFive VisionFive 2 (JH7110 / SiFive U74-MC, RV64GC + `zba`, `zbb`, `lp64d`).
+**Built-in profiles (26):**
 
-Pass `--strict` in CI to fail (exit `1`) when any rule evaluates to `unknown` or `not_checked`.
+- **Validated on Cloud-V CI (physical `riscv64` runners):** `banana-pi-f3`, `visionfive2` (see [cloud-v-validation.md](../hardware/cloud-v-validation.md)).
+- **Architecture & emulator baselines:** `rv64gc`, `rv64gcv`, `rv64gc_zba_zbb`, `rva23-baseline` (userspace RVA23U64), `qemu-riscv64-virt`, `rv32imac`.
+- **Provisional RV64 / RVA23 / RVV 1.0 boards:** `orange-pi-rv2` (physical validation pending — #6), `milkv-jupiter2` (Cloud-V CI configured, report pending), `milkv-jupiter`, `canmv-k230`, `hifive-premier-p550`, `milkv-megrez`, `milkv-mars`, `milkv-duo`.
+- **Provisional draft `XTheadVector` 0.7.1 boards (disallow ratified `v`):** `licheepi-4a`, `milkv-meles`, `milkv-pioneer`.
+- **Provisional RV32 / RV32E microcontrollers:** `esp32-p4` (`ilp32f`), `esp32-c6` (`ilp32`), `esp32-c3` (`ilp32`), `rp2350-rv32` (`ilp32`), `ch32v307` (`ilp32f`), `xiao-ch32x035` (`ilp32`), `ch32v003` (`rv32ec` / `ilp32e`).
 
-See [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for a complete authoring guide.
+Run `rvkit validate --list-profiles` to inspect descriptions and see [docs/guides/custom-profiles.md](../guides/custom-profiles.md) for the full table and authoring guide.
 
 **Custom profile JSON format:**
 
@@ -161,6 +157,26 @@ rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--f
 
 > **Emulation & noise caveats:** Reports explicitly label `execution_mode` as `native` or `emulated` and emit a `warning` diagnostic when running under an emulator (e.g., `qemu-*`). Emulated timings do not reflect physical silicon performance, and wall-clock timings vary with CPU frequency scaling, thermals, and background load.
 
+## `rvkit build`
+
+Compile a source file with `-march`/`-mabi` flags derived from a target profile, print the exact compiler command line, execute safely via `shell=False`, and run `rvkit validate --strict` by default.
+
+```bash
+rvkit build [source] [--profile <name-or-path.json>] [-o <output.elf>] [--toolchain gcc|clang] [-O O0|O2|O3|Os] [--debug|--no-debug] [--static] [--nostdlib] [--validate|--no-validate] [-i|--interactive] [--timeout SEC] [--format text|json]
+```
+
+**Options:**
+- `--profile` — built-in profile name or custom JSON path (required unless `-i`/`--interactive` is set).
+- `-o`, `--output` — optional output ELF path (defaults to a temporary file).
+- `--toolchain {gcc,clang}` — compiler toolchain to invoke (default: `gcc`).
+- `-O`, `--opt-level {O0,O2,O3,Os}` — optimization level (default: `O2`).
+- `--debug` / `--no-debug` — include DWARF debug symbols `-g` (default: `--no-debug`).
+- `--static` — pass `-static` to the compiler/linker.
+- `--nostdlib` — pass `-nostdlib` for freestanding `_start()` sources (avoids duplicate `_start` / missing `main` linker errors with `Scrt1.o`).
+- `--validate` / `--no-validate` — run strict profile validation on the output ELF (default: `--validate`).
+- `-i`, `--interactive` — launch the stdlib `curses` interactive build wizard (requires a TTY; returns exit `2` in non-TTY environments).
+- `--timeout SEC` — compilation and validation timeout in seconds (default: `60.0`).
+
 ## `rvkit compiler`
 
 Detect installed toolchains, run profile-driven builds with automatic `isa` + `validate --strict` checks, or build/compare toolchain × profile matrices.
@@ -171,7 +187,7 @@ rvkit compiler build <source.c> --toolchain {gcc,clang} --profile <name-or-path>
 rvkit compiler matrix <source.c> --profiles rv64gc,rv64gcv [--toolchains gcc,clang] [-O|--opt-level O2] [-g] [--output-dir DIR] [--timeout SEC] [--baseline rv64gc] [--fail-on-regression] [--format text|json|summary|html]
 ```
 
-Note: `compiler build` and `compiler matrix` link an executable (so C sources must define `main()`). Matrix regression gating supports `--max-code-size-regression-pct`, `--max-compile-time-regression-pct`, and `--max-vset-increase` (vector config `vset*` instruction count).
+Note: `compiler build` and `compiler matrix` link hosted executables (so C sources must define `main()`); for freestanding `_start()` sources, use `rvkit build --nostdlib`. `--format html` writes self-contained HTML to `stdout` (redirect with `> matrix.html`). Matrix regression gating supports `--max-code-size-regression-pct`, `--max-compile-time-regression-pct`, and `--max-vset-increase` (vector config `vset*` instruction count).
 
 ## `rvkit runtime` *(experimental)*
 
@@ -179,10 +195,12 @@ Dynamic profiling wrappers (`perf stat` on native RISC-V Linux, `qemu-riscv64 -d
 
 ```bash
 rvkit runtime profile <binary> [--mode auto|native|emulated] [--timeout SEC] [--format text|json] [-- <args>...]
-rvkit runtime step <file.elf> [--max-steps N] [--break PC] [--watch REG|ADDR] [--trace] [--format text|json|jsonl]
+rvkit runtime step <file.elf> [--max-steps N] [--profile <name-or-path.json>] [--break PC] [--watch REG|ADDR] [--trace] [-i|--interactive|--tui] [--format text|json|jsonl|summary]
 rvkit runtime diff <binary> [--mode auto|native|emulated] [--timeout SEC] [--format text|json|summary] [-- <args>...]
 ```
 
+- `--profile` enables simulated extension gating (halts with `profile_extension_disallowed` and a simulated `SIGILL` message if the binary executes an extension disallowed by the profile, e.g., RVV on `visionfive2`). No cycle counts or Linux syscall emulation.
+- `-i` / `--interactive` / `--tui` launches the stdlib `curses` interactive step debugger TUI (requires a TTY; cannot be combined with `--format json`).
 - `static_disassembly` counts instructions stored in the binary (code size); `dynamic_native` reads hardware counters via `perf stat`; `dynamic_emulated` counts QEMU translated blocks/traced lines and does **not** reflect silicon performance.
 
 ## `rvkit doctor`

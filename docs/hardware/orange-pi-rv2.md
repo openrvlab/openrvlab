@@ -2,7 +2,7 @@
 
 **Physical validation status:** **Pending** (not yet tested on physical hardware)
 
-No Orange Pi RV2 board output or native execution logs were available in the environment where OpenRV Lab 0.1.0 was built and tested. In accordance with OpenRV Lab's engineering principles (*evidence over claims*), this release does **not** claim physical validation or hardware ISA support on the Orange Pi RV2.
+No Orange Pi RV2 board output or native execution logs were available when OpenRV Lab was tested (through `0.5.0`). In accordance with OpenRV Lab's engineering principles (*evidence over claims*), this repository does **not** claim physical validation or hardware ISA support on the Orange Pi RV2.
 
 ## Related Cloud-V physical RISC-V CI
 
@@ -10,6 +10,7 @@ The repository includes a least-privilege GitHub Actions workflow (`.github/work
 
 - `banana-pi-f3` — Banana Pi BPI-F3 (SpacemiT K1, RVA22, RVV 1.0)
 - `visionfive2` — StarFive VisionFive 2 (JH7110, RV64GC, Zba, Zbb)
+- `milkv-jupiter2` — Milk-V Jupiter 2 (SpacemiT K3 / X100, RVA23, RVV 1.0, H) *(configured; archived report pending)*
 
 `banana-pi-f3` exercises the same SpacemiT K1 / RVV 1.0 SoC class, while **physical Orange Pi RV2 board validation remains pending**. See [cloud-v-validation.md](cloud-v-validation.md) for verified native results from both Cloud-V boards.
 

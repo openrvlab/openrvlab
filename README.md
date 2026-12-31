@@ -1,128 +1,175 @@
 # OpenRV Lab
 
-**OpenRV Lab 0.5.0 — RISC-V Binary Intelligence**
+**Evidence-First RISC-V Binary Intelligence — From Classroom ELF Inspection to Multi-Board CI**
 
-> Explore. Analyze. Optimize. Validate.
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Dependencies: Python stdlib only](https://img.shields.io/badge/deps-0%20third--party%20(stdlib)-brightgreen.svg)](pyproject.toml)
+[![Tests: 333 passing](https://img.shields.io/badge/tests-333%20passing-brightgreen.svg)](#running-tests)
+[![Profiles: 26 built-in](https://img.shields.io/badge/board%20profiles-26%20built--in-informational.svg)](#26-built-in-board-and-isa-profiles)
+[![JSON Schema: 1.0](https://img.shields.io/badge/schema__version-1.0-orange.svg)](docs/architecture/json-schema.md)
 
-OpenRV Lab is a modular Python 3 CLI toolkit (`rvkit`) for inspecting RISC-V ELF binaries, analyzing declared RISC-V architecture attributes separately from static disassembly observations, benchmarking workloads with honest environment metadata, and validating artifacts against explicit target profiles.
-
----
-
-## Features (v0.5.0 + unreleased `main`)
-
-- **`rvkit inspect <file.elf> [--format text|json]`** — ELF class, endianness, machine architecture, ABI & ELF flags, type, entry point, sections & sizes, program headers/segments, symbols, relocations, size summaries, `.comment` producer metadata, DWARF `DW_AT_producer` flags (`not_checked` / `producer_flags: null` when absent), ELF notes (`.note.gnu.build-id`, `.note.ABI-tag`), explicit linker hints (`ld.bfd`, `ld.lld`, `gold`), and backend tool/version metadata.
-- **`rvkit isa <file.elf> [--format text|json]`** — Strictly separates:
-  - **(A) Declared RISC-V ELF attributes** (`.riscv.attributes` / `Tag_RISCV_arch`) parsed with a documented parser, including RVV 1.0 (`v`, `zve*`, `zvl*`) and vendor/draft extensions (`xthead*`, `xspacemit*`, distinguishing `XTheadVector` draft RVV 0.7.1 from RVV 1.0).
-  - **(B) Statically observed disassembly usage** (instruction mnemonics, 16-bit vs 32-bit encoding counts, RVV instruction classes, decoding anomalies, and conservative extension hints).
-- **`rvkit validate <file.elf> --profile <name-or-path.json> [--strict] [--format text|json|summary]`** — Checks ELF metadata, ABI, declared base ISA/extensions, disallowed features, and required external tools against bundled (`banana-pi-f3`, `orange-pi-rv2`, `qemu-riscv64-virt`, `rv32imac`, `rv64gc`, `rv64gc_zba_zbb`, `rv64gcv`, `rva23-baseline`, `visionfive2`) or custom JSON profiles. List them with `rvkit validate --list-profiles [--format text|json|summary]`. Each rule reports `pass`, `fail`, `unknown`, or `not_checked` with exact rule ID and evidence; pass `--strict` in CI to fail on `unknown`/`not_checked` rules too.
-- **`rvkit compare <baseline.json> <candidate.json> [--format text|json|summary|html]`** — Deterministically diffs two saved `rvkit inspect`, `rvkit isa`, or `rvkit bench` JSON reports (header/size/section/producer deltas, declared/observed ISA deltas, or timing deltas with environment mismatch warnings), including self-contained offline HTML reports *(unreleased on `main`)*. Static comparisons do not imply runtime performance changes.
-- **`rvkit compiler {detect,build,matrix}`** — Probes available host/cross toolchains (`gcc`, `clang`, `llc`, `opt`, `mlir-opt`, `mlir-translate`, `ld.lld`), runs profile-driven builds followed automatically by `rvkit isa` and `rvkit validate --strict`, and builds/compares toolchain × profile matrices (`--format text|json|summary|html`; HTML export and baseline gating *unreleased on `main`*).
-- **`rvkit bench <binary> [--warmup N] [--runs M] [--runner CMD] [--timeout SEC] [--format text|json] [-- <args>...]`** — Runs repeatable timing benchmarks using argument arrays (`shell=False`), computing `min`/`median`/`mean`/`max`/`stdev` with explicit `native` vs `emulated` metadata and caveats.
-- **`rvkit runtime {profile,step,diff}` *(experimental, unreleased on `main`)*** — Dynamic profiling wrapper (`perf stat` on native RISC-V Linux, `qemu-riscv64 -d in_asm` when emulated), static-vs-dynamic comparison (`diff`), and a minimal RV64I/RV64IM (+ common RV64C) step interpreter.
-- **`rvkit doctor [--format text|json|summary]` *(unreleased on `main`)*** — Diagnoses host environment, capabilities, installed ELF/compiler/MLIR/QEMU/`perf` tools, and copy-paste install hints for missing dependencies.
-- **Public versioned JSON envelope (`schema_version: "1.0"`)** — Clean, ANSI-free JSON output for automation and tooling.
-- **Safe backend integration** — Discovers GNU binutils (`riscv64-linux-gnu-readelf`/`objdump`, etc.) or LLVM (`llvm-readelf`/`llvm-objdump`), invokes tools via argument arrays (`shell=False`) with timeouts, and never executes inspected ELF binaries.
-
-> **Deferred:** Runtime/JIT research experiments remain deferred. For optional MLIR → LLVM IR → RV64GCV lowering (`mlir-opt`, `mlir-translate`, `llc`), see [`integrations/mlir/`](integrations/mlir/README.md) — core `rvkit` retains zero mandatory C++, LLVM, or MLIR dependencies.
+**OpenRV Lab (`rvkit`)** bridges the gap between what a RISC-V binary *declares* in `.riscv.attributes`, what the compiler actually *emits* in `.text`, and what target hardware or an emulator can *execute*. It gives students, compiler engineers, and board bring-up teams one reproducible, offline-first CLI — zero third-party Python dependencies required.
 
 ---
 
-## Quick start
+## Why OpenRV Lab?
+
+1. **Five strictly separated evidence layers under one `schema_version: "1.0"` JSON contract** — never conflates (1) declared ELF metadata (`.riscv.attributes`, DWARF `DW_AT_producer`, `.comment`, ELF notes), (2) static disassembly observations, (3) simulated step interpretation *(experimental)*, (4) emulated execution (`qemu-riscv64`), and (5) native physical hardware measurements (`perf stat` / Cloud-V CI).
+2. **Profile-driven build & live stepping built in** — `rvkit build --profile` (with an optional stdlib `curses` wizard `-i` and `--nostdlib` freestanding `_start()` guidance) compiles with exact `-march`/`-mabi` flags and runs `rvkit validate --strict` immediately, while `rvkit runtime step --profile` *(experimental)* lets you step RV64I/M+C binaries in a `curses` TUI with simulated extension-gating traps.
+3. **Zero bloat, safe execution, real hardware CI** — pure Python standard library (`dependencies = []`), `shell=False` subprocess arrays with timeouts, ANSI-free JSON, offline HTML comparison matrices, and native Cloud-V self-hosted GitHub Actions CI on physical RISC-V boards.
+
+---
+
+## 60-Second Quickstart
+
+Install (`Python >= 3.10`, plus `binutils-riscv64-linux-gnu` or `llvm` on `PATH` — see [docs/getting-started/install.md](docs/getting-started/install.md)):
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+git clone https://github.com/openrvlab/openrvlab.git
+cd openrvlab
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
+```
 
-rvkit --version
+Run an end-to-end check right now:
+
+```bash
+# 1. Check host readiness and installed ELF / compiler / MLIR / QEMU / perf tools
 rvkit doctor
+
+# 2. Build a freestanding demo kernel for VisionFive 2 (prints exact compiler command + validates strictly)
+rvkit build tests/fixtures/step_demo.c --profile visionfive2 --nostdlib -o step.elf
+
+# 3. Validate explicitly in CI-strict mode (fails on fail, unknown, or not_checked)
+rvkit validate step.elf --profile visionfive2 --strict
+
+# 4. [experimental] Step through the loop live in the stdlib curses TUI (TTY required)
+rvkit runtime step step.elf --profile visionfive2 --interactive
+
+# 5. Compare GCC vs. Clang across profiles and export a self-contained offline HTML matrix
+rvkit compiler matrix tests/fixtures/hosted_axpy_main.c \
+  --profiles rv64gcv,banana-pi-f3 --toolchains gcc,clang \
+  --baseline rv64gcv --format html > matrix.html
 ```
 
-**Works out of the box** (only needs `readelf` + `objdump` on `PATH`): `inspect`, `isa`, `validate`, and `compare` on the bundled fixtures in [`tests/fixtures/`](tests/fixtures/README.md) — no RISC-V compiler or board required.
+> **No cross-compiler installed?** Steps `inspect`, `isa`, `validate`, and `compare` work immediately on the pre-built ELFs in [`tests/fixtures/`](tests/fixtures/README.md) with only `readelf` + `objdump` on `PATH`.
 
-**Optional tools** (only needed for extra workflows): cross-compilers (`gcc-riscv64-linux-gnu` / `clang` / `lld`) for `compiler build|matrix`, LLVM/MLIR (`mlir-opt`, `mlir-translate`, `llc`) for `integrations/mlir/`, `qemu-riscv64` for emulated `bench`/`runtime`, and `perf` for native RISC-V hardware counters. See [docs/getting-started/install.md](docs/getting-started/install.md) for install commands.
+---
 
-## Demo workflow
+## Command Overview (`rvkit 0.5.0`)
 
-Using the controlled RV64GC fixture included in the repository:
+| Command | Purpose | Formats |
+| --- | --- | --- |
+| `rvkit inspect <elf>` | Headers, ABI/flags, sections, segments, symbols, relocations, `.comment`, DWARF `DW_AT_producer`, ELF notes, linker hints | `text`, `json` |
+| `rvkit isa <elf>` | Strictly separates declared `.riscv.attributes` (RVV 1.0 & draft `XTheadVector` 0.7.1) from static disassembly counts & hints | `text`, `json` |
+| `rvkit validate <elf> --profile <p>` | Checks ELF/ISA/ABI/tool rules with `--strict` CI gating (`--list-profiles` lists all 26 built-ins) | `text`, `json`, `summary` |
+| `rvkit compare <base.json> <cand.json>` | Deterministic diffs for `inspect`, `isa`, or `bench` JSON reports (offline HTML export included) | `text`, `json`, `summary`, `html` |
+| `rvkit build [src] --profile <p>` | Derives `-march`/`-mabi`, prints exact compiler `argv`, compiles (`shell=False`), runs `validate --strict`; `-i` launches `curses` wizard; `--nostdlib` for `_start()` | `text`, `json` |
+| `rvkit compiler {detect,build,matrix}` | Probes toolchains, runs profile-driven builds (`isa` + `validate --strict`), and builds/gates GCC vs. Clang matrices | `text`, `json`, `summary`, `html` |
+| `rvkit bench <bin>` | Repeatable `shell=False` timing benchmarks (`min`/`median`/`mean`/`max`/`stdev`) with explicit `native` vs. `emulated` metadata | `text`, `json` |
+| `rvkit runtime {profile,step,diff}` | *[experimental]* `perf stat` / `qemu-riscv64` profiling wrappers, static-vs-dynamic diff, and RV64I/M+C step interpreter (`--profile`, `-i/--tui`) | `text`, `json`, `jsonl`, `summary` |
+| `rvkit doctor` | Diagnoses host OS/Python, capability readiness, tool paths/versions, and copy-paste install hints | `text`, `json`, `summary` |
+
+Exit codes: `0` = success · `1` = validation/regression failure · `2` = operational/input error.  
+See [docs/cli-reference/commands.md](docs/cli-reference/commands.md) for every flag and [docs/architecture/json-schema.md](docs/architecture/json-schema.md) for the `schema_version: "1.0"` envelope.
+
+Optional MLIR → LLVM IR → RISC-V lowering (`mlir-opt`, `mlir-translate`, `llc`) lives in [`integrations/mlir/`](integrations/mlir/README.md) with zero mandatory C++/LLVM/MLIR dependencies in core `rvkit`.
+
+---
+
+## 26 Built-In Board and ISA Profiles
+
+List them live with `rvkit validate --list-profiles [--format text|json|summary]`, or author your own using [docs/guides/custom-profiles.md](docs/guides/custom-profiles.md).
+
+### Validated on Cloud-V CI (physical `riscv64` runners)
+
+Native `pytest` and smoke-check reports are archived in [docs/hardware/cloud-v-validation.md](docs/hardware/cloud-v-validation.md).
+
+| Profile | Target / SoC | ELF / ABI | Required / Disallowed |
+| --- | --- | --- | --- |
+| `banana-pi-f3` | Banana Pi BPI-F3 (SpacemiT K1 / X60, RVA22) | `ELF64` / `lp64d` | `rv64gcv` + `zba, zbb` |
+| `visionfive2` | StarFive VisionFive 2 (JH7110 / SiFive U74-MC) | `ELF64` / `lp64d` | `rv64gc` + `zba, zbb`; disallows `v` |
+
+### Provisional / Architecture & Emulator Profiles
+
+> **Honesty note:** Every board marked **`provisional`** below is derived from documented SoC/ISA specs and has **not** yet been verified on physical silicon in OpenRV Lab CI. A validation `pass` means no static rule conflict was found — it does **not** prove physical CPU execution.
+
+| Group | Profile | Status | ELF / ABI | Key ISA / Extensions |
+| --- | --- | --- | --- | --- |
+| **Architecture / Emulator** | `rv64gc` | baseline | `ELF64` / `lp64d` | `rv64gc` (`i,m,a,f,d,c,zicsr,zifencei`) |
+| | `rv64gcv` | baseline | `ELF64` / `lp64d` | `rv64gc` + `v` (RVV 1.0) |
+| | `rv64gc_zba_zbb` | baseline | `ELF64` / `lp64d` | `rv64gc` + `zba, zbb` |
+| | `rva23-baseline` | baseline | `ELF64` / `lp64d` | RVA23U64 (`rv64gcv` + `zba, zbb, zbs`) |
+| | `qemu-riscv64-virt` | emulated | `ELF64` / `lp64d` | QEMU `virt` (`rv64gc`) |
+| | `rv32imac` | baseline | `ELF32` / `ilp32` | `rv32imac`; disallows `f, d, v` |
+| **RV64 / RVA23 / RVV 1.0** | `orange-pi-rv2` | provisional ([#6](https://github.com/openrvlab/openrvlab/issues/6)) | `ELF64` / `lp64d` | SpacemiT K1/X1-class (`rv64gcv` + `zba, zbb`) |
+| | `milkv-jupiter2` | provisional (CI configured, report pending) | `ELF64` / `lp64d` | SpacemiT K3 / X100 (RVA23, `v, h, zba, zbb, zbs`) |
+| | `milkv-jupiter` | provisional | `ELF64` / `lp64d` | SpacemiT K1/M1 (RVA22, `v, zba, zbb, zbs`) |
+| | `canmv-k230` | provisional | `ELF64` / `lp64d` | Kendryte K230 / C908 (`rv64gcv`, RVV 1.0 `VLEN=128`) |
+| | `hifive-premier-p550` | provisional | `ELF64` / `lp64d` | ESWIN EIC7700X (`rv64gc` + `zba, zbb`); disallows `v` |
+| | `milkv-megrez` | provisional | `ELF64` / `lp64d` | ESWIN EIC7700X, 4x P550 (`rv64gc` + `zba, zbb`); disallows `v` |
+| | `milkv-mars` | provisional | `ELF64` / `lp64d` | StarFive JH7110 (`rv64gc` + `zba, zbb`); disallows `v` |
+| | `milkv-duo` | provisional | `ELF64` / `lp64d` | Cvitek CV1800B (`rv64gc`); disallows `v` |
+| **Draft `XTheadVector` 0.7.1** | `licheepi-4a` | provisional | `ELF64` / `lp64d` | T-Head TH1520 / C910 (`rv64gc`); disallows ratified `v` |
+| | `milkv-meles` | provisional | `ELF64` / `lp64d` | T-Head TH1520, 4x C910 (`rv64gc`); disallows ratified `v` |
+| | `milkv-pioneer` | provisional | `ELF64` / `lp64d` | Sophgo SG2042 / 64x C920 (`rv64gc`); disallows ratified `v` |
+| **RV32 / RV32E MCUs** | `esp32-p4` | provisional | `ELF32` / `ilp32f` | `rv32imafc`; disallows `d, v` |
+| | `esp32-c6` | provisional | `ELF32` / `ilp32` | `rv32imac`; disallows `f, d, v` |
+| | `esp32-c3` | provisional | `ELF32` / `ilp32` | `rv32imc`; disallows `a, f, d, v` |
+| | `rp2350-rv32` | provisional | `ELF32` / `ilp32` | Hazard3 (`rv32imac` + `zba, zbb, zbs, zbkb, zcb`); disallows `f, d, v` |
+| | `ch32v307` | provisional | `ELF32` / `ilp32f` | `rv32imafc`; disallows `d, v` |
+| | `xiao-ch32x035` | provisional | `ELF32` / `ilp32` | `rv32imac`; disallows `f, d, v` |
+| | `ch32v003` | provisional | `ELF32` / `ilp32e` | `rv32ec`; disallows `m, a, f, d, v` |
+
+---
+
+## Sample C & MLIR Fixtures
+
+Explore ready-to-run artifacts without writing boilerplate:
+
+| Directory | Contents | Highlights |
+| --- | --- | --- |
+| [`tests/fixtures/`](tests/fixtures/README.md) | Pre-built ELFs (`rv64gc.elf`, `rv64gc.o`, `rv64gcv.elf`, `rv32imac.elf`) & 5 curated C sources | `step_demo.c` (`runtime step -i`), `dot_product.c` (RVV reductions), `bitmanip_crc.c` (`Zba`/`Zbb`), `rv32_gpio_blink.c` (RV32E/I MMIO), `hosted_axpy_main.c` (hosted `main()` vs. `--nostdlib`) |
+| [`tests/fixtures/compiler/`](tests/fixtures/compiler/README.md) | GCC vs. Clang `-c` regression kernels | `scalar_loop.c`, `vec_axpy.c`, `bitmanip.c` (no libc required) |
+| [`tests/fixtures/mlir/`](tests/fixtures/mlir/README.md) | 3 LLVM/MLIR lowering examples | `saxpy.mlir`, `reduction_sum.mlir`, `matmul_tile.mlir` (scalar vs. `--enable-vector` via [`integrations/mlir/lower.py`](integrations/mlir/lower.py)) |
+
+---
+
+## Running Tests
 
 ```bash
-rvkit inspect tests/fixtures/rv64gc.elf
-rvkit inspect tests/fixtures/rv64gc.elf --format json
-
-rvkit isa tests/fixtures/rv64gc.elf
-rvkit isa tests/fixtures/rv64gc.elf --format json
-
-rvkit validate tests/fixtures/rv64gc.elf --profile rv64gc
-rvkit validate tests/fixtures/rv64gc.elf --profile rv32imac --format json
+.venv/bin/pytest -q          # 333 passed (zero third-party runtime deps)
 ```
 
-CI gating example (fail on `fail`, `unknown`, or `not_checked` rules and post a Markdown summary to GitHub Actions):
-
-```bash
-rvkit validate build/app.elf --profile banana-pi-f3 --strict --format summary >> "$GITHUB_STEP_SUMMARY"
-```
-
-Exit codes:
-- `0` — Success (all executed checks passed or no conflicts found; with `--strict`, no `unknown`/`not_checked` rules either)
-- `1` — Validation failure (one or more profile rules failed, or `--strict` encountered `unknown`/`not_checked`)
-- `2` — Operational or input error (missing file, non-ELF/malformed input, invalid profile, missing tools)
-
-## Running tests
-
-```bash
-pytest
-```
-
-To capture a full reproducible environment snapshot (saved automatically under `./validation-reports/<timestamp>_<label>_<arch>/` and indexed in `./validation-reports/INDEX.md`):
+Capture a reproducible host, emulator, or board snapshot (saved to gitignored `./validation-reports/` and indexed in `./validation-reports/INDEX.md`):
 
 ```bash
 ./scripts/validate_env.sh --label my-host --mode host
 ./scripts/validate_env.sh --list-reports
 ```
 
-Unit tests use captured GNU and LLVM tool outputs so they run even without a RISC-V cross-toolchain. Integration tests exercise the CLI against controlled fixtures and mocked tool environments.
-
 ---
 
-## We'd love your help!
+## Contributing & Good First PRs
 
-OpenRV Lab is actively growing, and you don't need to be a compiler or kernel expert to contribute. Whether you have a RISC-V board sitting on your desk, found a quirky ELF file, or just have an idea to make `rvkit` easier to use, contributions and feedback are very welcome.
+OpenRV Lab is built to be easy to jump into — no compiler doctorate required:
 
-Here is where we could use the most help right now:
+- **Add a board profile (~20 lines of JSON)** — Drop a documented profile into `src/openrv/validation/profiles/` with a schema test in `tests/unit/test_validation_loader.py` (see [docs/guides/custom-profiles.md](docs/guides/custom-profiles.md)).
+- **Write student lab worksheets** — Turn `step_demo.c`, `bitmanip_crc.c`, or `tests/fixtures/mlir/` into short classroom exercises comparing declared vs. emitted vs. executed instructions.
+- **Extend RVV 1.0 execution in `RV64IMInterpreter`** — Add minimal experimental RVV 1.0 instruction execution in `src/openrv/runtime/` while keeping profile-aware trap gating accurate.
+- **Validate the Orange Pi RV2 ([#6](https://github.com/openrvlab/openrvlab/issues/6)) or other provisional boards** — Run `./scripts/validate_env.sh --label <board> --mode native` on real hardware and share `validation-report.md` via PR or issue (see [docs/guides/validation-testing.md](docs/guides/validation-testing.md)).
 
-- **Hardware validation & board reports** — If you have access to a physical RISC-V board (especially an Orange Pi RV2, VisionFive 2, Milk-V, or SiFive board), follow our [validation testing guide](docs/guides/validation-testing.md) to run `./scripts/validate_env.sh --label <board> --mode native` and share the generated `validation-report.md` in an issue.
-- **More hardware & ISA profiles** — Add documented JSON profiles for boards, SoCs, or extension combos you care about (e.g., `rv64gc_zbc_zbs`, StarFive JH7110, Tenstorrent/SpacemiT targets, or custom MCU profiles).
-- **Tests & real-world ELF fixtures** — More edge-case fixtures (stripped binaries, Clang vs GCC outputs, unusual `.riscv.attributes`, multi-extension strings, malformed ELFs) help catch parser bugs early.
-- **Feature requests & ideas** — Wish `rvkit` checked a specific extension, printed a different summary, or supported a workflow you use daily? Open a feature request issue—even rough ideas are great starting points for discussion.
-- **Docs & polish** — Fixing typos, clarifying error messages, or adding usage examples is always appreciated.
-
-Check out [CONTRIBUTING.md](CONTRIBUTING.md) for our branch/PR workflow and test commands, or browse open issues tagged [`good first issue`](https://github.com/openrvlab/openrvlab/labels/good%20first%20issue) and [`help wanted`](https://github.com/openrvlab/openrvlab/labels/help%20wanted). For security reports, please follow [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branch/PR conventions, browse [`good first issue`](https://github.com/openrvlab/openrvlab/labels/good%20first%20issue) / [`help wanted`](https://github.com/openrvlab/openrvlab/labels/help%20wanted), and report security issues via [SECURITY.md](SECURITY.md).
 
 ---
 
 ## Limitations
 
-- ELF architecture attributes record toolchain metadata; they do not prove a physical CPU supports every listed extension.
-- Disassembly-derived instruction usage is **static evidence** only, not a runtime instruction trace.
-- A validation `pass` means available static checks found no conflict with the selected profile — it does **not** prove the binary will execute on a physical CPU.
-- Physical validation on the Orange Pi RV2 reference board is currently **pending**; see [docs/hardware/orange-pi-rv2.md](docs/hardware/orange-pi-rv2.md).
+- ELF attributes record toolchain declarations — they do not prove a physical CPU supports every listed extension.
+- Disassembly-derived instruction usage is **static evidence**, not a runtime instruction trace.
+- `rvkit runtime step` is an **experimental** educational RV64I/M + common RV64C subset interpreter (no cycle counts, no full Linux syscall emulation, not silicon execution).
+- Physical validation on the Orange Pi RV2 remains **pending**; see [docs/hardware/orange-pi-rv2.md](docs/hardware/orange-pi-rv2.md).
 
 ## Documentation
 
-- [Installation guide](docs/getting-started/install.md)
-- [CLI command reference](docs/cli-reference/commands.md)
-- [Custom target profiles guide](docs/guides/custom-profiles.md)
-- [Validation testing guide](docs/guides/validation-testing.md)
-- [JSON output schema (`1.0`)](docs/architecture/json-schema.md)
-- [Orange Pi RV2 hardware notes](docs/hardware/orange-pi-rv2.md)
-- [Cloud-V physical RISC-V validation](docs/hardware/cloud-v-validation.md)
-- [QEMU `riscv64` emulated validation](docs/hardware/qemu-riscv64-validation.md)
-- [Changelog](CHANGELOG.md)
-- [Release notes (0.5.0)](docs/releases/0.5.0/0.5.0.md)
-- [Release notes (0.4.0)](docs/releases/0.4.0/0.4.0.md)
-- [Release notes (0.3.1)](docs/releases/0.3.1/0.3.1.md)
-- [Release notes (0.3.0)](docs/releases/0.3.0/0.3.0.md)
-- [Release notes (0.2.0)](docs/releases/0.2.0/0.2.0.md)
-- [Release notes (0.1.0)](docs/releases/0.1.0/0.1.0.md)
-- [Release plan (0.1.0)](docs/releases/0.1.0/plan.md)
+[Install](docs/getting-started/install.md) · [CLI Reference](docs/cli-reference/commands.md) · [JSON Schema (`1.0`)](docs/architecture/json-schema.md) · [Custom Profiles](docs/guides/custom-profiles.md) · [Validation Guide](docs/guides/validation-testing.md) · [Cloud-V CI](docs/hardware/cloud-v-validation.md) · [QEMU Validation](docs/hardware/qemu-riscv64-validation.md) · [Orange Pi RV2](docs/hardware/orange-pi-rv2.md) · [MLIR Study](docs/research/mlir-llvm-codegen.md) · [Native JIT Study](docs/research/native-riscv-jit.md) · [Changelog](CHANGELOG.md) · [Release 0.5.0](docs/releases/0.5.0/0.5.0.md)

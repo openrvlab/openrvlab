@@ -1,6 +1,6 @@
 # OpenRV Lab --- Project Overview
 
-**Project status:** Active development (current release: `v0.5.0`, plus unreleased `main` features)\
+**Project status:** Active development (current release: `v0.5.0`, plus post-`0.5.0` additions on `main`)\
 **Working name:** OpenRV Lab\
 **Initial release target:** `0.1.0` --- RISC-V Binary Intelligence (shipped); **Current release:** `v0.5.0` (see `CHANGELOG.md` and `pytest` for live suite counts)\
 **Project model:** Founder-led, open-source engineering toolkit\
@@ -169,7 +169,7 @@ Python package namespace remains `src/openrv/`).
                           `isa`, and `bench`      
                           JSON reports            
 
-  `rv-compiler`           DWARF/linker metadata,  **Planned (`v0.5.0`)**
+  `rv-compiler`           DWARF/linker metadata,  **Shipped (`v0.5.0`)**
                           LLVM/GCC build & matrix (P2)
                           wrappers, optional MLIR 
                           integration             
@@ -179,8 +179,8 @@ Python package namespace remains `src/openrv/`).
   -----------------------------------------------------------------------
 
 The `rv-inspect`, `rv-isa`, `rv-validate`, `rv-bench`, `rv-compare`,
-`rv-compiler`, and `doctor` modules are implemented and covered by
-automated unit, integration, and regression tests; `rv-runtime`
+`rv-build`, `rv-compiler`, and `doctor` modules are implemented and covered
+by automated unit, integration, and regression tests; `rv-runtime`
 (`profile`, `step`, `diff`) is implemented on `main` as experimental,
 with `research/riscv-jit/` kept isolated from core `rvkit`.
 
@@ -388,7 +388,7 @@ Roadmap milestones are capability goals, not fixed delivery promises.
 -   Cloud-V CI expansion (`milkv-jupiter2` RVA23 runner + `$GITHUB_STEP_SUMMARY`) and
     `v0.4.0` release docs (PR #41, PR #42).
 
-### v0.5.0 --- Compiler workflow integration (`rv-compiler`, Planned)
+### v0.5.0 --- Compiler workflow integration (`rv-compiler`, Complete)
 
 -   Deepen compiler and linker metadata capture (DWARF `DW_AT_producer`,
     `.note.gnu.build-id`, `.note.ABI-tag`, linker producer hints).

@@ -145,14 +145,14 @@ If a tool could not be discovered, its slot is `null` (and a diagnostic describe
 
 - `subcommand`: `"detect"` | `"build"` | `"matrix"`
 - `detect`: `summary` (`found`, `total`, `missing`), `tools` (list of `{ "name", "found", "path", "version" }`)
-- `build`: `build` (toolchain, profile, `derived_flags`, `argv`, `output_path`, `returncode`, `elapsed_ms`, `compiled`) and `post_build` (`isa`, `validate`, `validate_result`, `validate_summary`)
+- `build`: `build` (toolchain, profile, `derived_flags`, `argv`, `output_path`, `returncode`, `elapsed_ms`, `compiled`) and `post_build` (`isa`, `validate`, `validate_result`, `validate_summary`). Top-level `rvkit build` also uses `command: "compiler"` and `data.subcommand: "build"`, adding `command_line` and emitting `post_build` with `validate_result`, `validate_summary`, and `validate`.
 - `matrix`: `cells` (per toolchain × profile build/validation/metrics), `comparisons` (pairwise `compare` envelopes), `baseline`, `baseline_deltas` (with `code_size`, `rvv_density_pct` in percentage points, `vset_count`, `compile_time_ms`, `regressed`, `regressions`), `thresholds`
 
 ## `runtime` payload (`data`, experimental)
 
 - `subcommand`: `"profile"` | `"step"` | `"diff"`; `experimental`: `true`
 - `profile`: `status`, `dynamic` (`source`: `"dynamic_native"` | `"dynamic_emulated"` | `null`, `tool`, `metrics`, `elapsed_ms`), `static` (`source`: `"static_disassembly"`, counts), `caveats`
-- `step`: `entry_point`, `final_pc`, `steps`, `halted`, `halt_reason`, `registers`, `histogram`, `watch_events`, `trace`, `caveats` (note: `--format jsonl` streams raw trace entries per line on `stdout`, or a single JSONL error record on `stderr` when `status == "error"`)
+- `step`: `entry_point`, `final_pc`, `steps`, `halted`, `halt_reason`, `registers`, `histogram`, `watch_events`, `trace`, additive `profile` (`{ "name", "source", "required_extensions", "disallowed_extensions", "trap" }` when `--profile` is set), `caveats` (note: `--format jsonl` streams raw trace entries per line on `stdout`, or a single JSONL error record on `stderr` when `status == "error"`)
 - `diff`: `static`, `dynamic`, `comparison` (`rows`, `dynamic_to_static_ratio` — `null` for `dynamic_emulated`, `ipc` — native only, `note`), `caveats`
 
 ## `doctor` payload (`data`)
