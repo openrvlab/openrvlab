@@ -57,6 +57,41 @@ def _resolve_compiler(
 
 
 _SAFE_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_START_DEF_RE = re.compile(r"\b_start\s*\(")
+_MAIN_DEF_RE = re.compile(r"\bmain\s*\(")
+_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
+
+
+def source_defines_custom_start(source_path: str | Path) -> bool:
+    """Return True if a small C source appears to define ``_start()`` without ``main()``."""
+    path = Path(source_path)
+    if not path.is_file():
+        return False
+    try:
+        if path.stat().st_size > 256 * 1024:
+            return False
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    stripped = _LINE_COMMENT_RE.sub("", _BLOCK_COMMENT_RE.sub("", text))
+    return bool(_START_DEF_RE.search(stripped)) and not bool(_MAIN_DEF_RE.search(stripped))
+
+
+def _compile_failure_hint(stderr: str, *, nostdlib: bool) -> str | None:
+    if not stderr:
+        return None
+    if "multiple definition of" in stderr and "_start" in stderr:
+        return (
+            "This source defines its own _start entry point (bare-metal/freestanding). "
+            "Re-run with --nostdlib to link without Scrt1.o/libc."
+        )
+    if "undefined reference to" in stderr and "`main'" in stderr and not nostdlib:
+        return (
+            "No main() function was found during linking. Define main(), pass --nostdlib "
+            "if the source defines _start, or compile an object file with -c."
+        )
+    return None
 
 
 def _safe_profile_slug(profile_ref: str) -> str:
@@ -82,6 +117,7 @@ def build_source(
     output_path: str | Path | None = None,
     opt_level: str | None = "-O2",
     debug: bool = False,
+    nostdlib: bool = False,
     search_path: str | None = None,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
@@ -166,6 +202,8 @@ def build_source(
                 )
             ],
         )
+    if nostdlib:
+        flags.append("-nostdlib")
 
     elf_class = (profile.get("expectations") or {}).get("elf_class")
     compiler_path, requested_name = _resolve_compiler(
@@ -230,11 +268,13 @@ def build_source(
         if temp_dir is not None:
             temp_dir.cleanup()
         detail = res.error or res.stderr.strip() or f"exit code {res.returncode}"
+        hint = _compile_failure_hint(res.stderr, nostdlib=nostdlib) if not res.timed_out else None
         diagnostics.append(
             Diagnostic(
                 level="error",
                 code="compile_timeout" if res.timed_out else "compile_failed",
                 message=f"Compilation failed with '{requested_name}': {detail}",
+                hint=hint,
             )
         )
         return build_envelope(
@@ -491,6 +531,7 @@ def run_matrix(
     toolchains: list[str],
     opt_level: str | None = "-O2",
     debug: bool = False,
+    nostdlib: bool = False,
     output_dir: str | Path | None = None,
     baseline: str | None = None,
     fail_on_regression: bool = False,
@@ -551,6 +592,7 @@ def run_matrix(
                 output_path=out_elf,
                 opt_level=opt_level,
                 debug=debug,
+                nostdlib=nostdlib,
                 search_path=search_path,
                 timeout=timeout,
             )
