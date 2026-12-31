@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "status": "provisional",
+  "name": "ch32v003",
+  "description": "Provisional WCH CH32V003 (RV32EC, ilp32e) microcontroller target profile.",
+  "expectations": {
+    "elf_class": "ELF32",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "ilp32e",
+    "required_base_isa": "rv32e",
+    "required_extensions": ["e", "c"],
+    "disallowed_extensions": ["m", "a", "f", "d", "v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional microcontroller profile for WCH CH32V003 (QingKe V2A, RV32EC with 16 registers, ilp32e; no M/A/F/D/V hardware). Hardware validation is pending. Passing this profile confirms only static ELF metadata expectations and does not guarantee execution or flash layout compatibility on a physical CH32V003."
+}

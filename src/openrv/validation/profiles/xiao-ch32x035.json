@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "status": "provisional",
+  "name": "xiao-ch32x035",
+  "description": "Provisional Seeed Studio XIAO CH32X035 (RV32IMAC, ilp32) microcontroller target profile.",
+  "expectations": {
+    "elf_class": "ELF32",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "ilp32",
+    "required_base_isa": "rv32i",
+    "required_extensions": ["i", "m", "a", "c"],
+    "disallowed_extensions": ["f", "d", "v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional microcontroller profile for Seeed Studio XIAO CH32X035 (QingKe V4C, RV32IMAC, ilp32; no F/D/V hardware). Hardware validation is pending. Passing this profile confirms only static ELF metadata expectations and does not guarantee execution or flash layout compatibility on a physical CH32X035."
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "status": "provisional",
+  "name": "ch32v307",
+  "description": "Provisional WCH CH32V307 (RV32IMAFC, ilp32f) microcontroller target profile.",
+  "expectations": {
+    "elf_class": "ELF32",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "ilp32f",
+    "required_base_isa": "rv32i",
+    "required_extensions": ["i", "m", "a", "f", "c"],
+    "disallowed_extensions": ["d", "v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional microcontroller profile for WCH CH32V307 (QingKe V4F, RV32IMAFC, ilp32f; no D/V hardware). Hardware validation is pending. Passing this profile confirms only static ELF metadata expectations and does not guarantee execution or flash layout compatibility on a physical CH32V307."
+}

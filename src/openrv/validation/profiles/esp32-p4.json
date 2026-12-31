@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "status": "provisional",
+  "name": "esp32-p4",
+  "description": "Provisional Espressif ESP32-P4 (RV32IMAFC, ilp32f) microcontroller target profile.",
+  "expectations": {
+    "elf_class": "ELF32",
+    "machine": "RISC-V",
+    "endianness": "little",
+    "abi": "ilp32f",
+    "required_base_isa": "rv32i",
+    "required_extensions": ["i", "m", "a", "f", "c"],
+    "disallowed_extensions": ["d", "v"],
+    "required_tools": ["readelf", "objdump"]
+  },
+  "notes": "Provisional microcontroller profile for Espressif ESP32-P4 (RV32IMAFC, single-precision FPU, ilp32f; no D/V extensions). Hardware validation is pending. Passing this profile confirms only static ELF metadata expectations and does not guarantee execution or flash layout compatibility on a physical ESP32-P4."
+}
